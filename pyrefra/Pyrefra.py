@@ -69,6 +69,7 @@ import numpy as np
 from .data.files import Files
 from .data.data import Data
 from .data.geometry import Geometry
+from .data.auto_geometry import create_geometry_files
 from .data.traces import Traces
 from .utilities.utilities import Utilities
 from .plotting.refraPlot import Window
@@ -462,6 +463,9 @@ class Main(QtWidgets.QWidget):
         self.files = Files(self.dir0)
         self.function = "file_open"
         self.files.get_files()
+# If receivers.geo or shots.geo is missing, propose to create it from the
+# coordinates stored in the data headers
+        create_geometry_files(self.files)
         self.geo = Geometry()
         self.geo.readGeom()
         self.data = Data(self)

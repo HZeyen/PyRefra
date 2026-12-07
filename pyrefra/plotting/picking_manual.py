@@ -377,7 +377,7 @@ class ManualPickMixin:
 
         Press left mouse button to define the position of a pick. Then click
         again left mouse button to define the uncertainty range around the
-        pick. Define as many picks a necessary (maximum 5 picks on every trace)
+        pick. Only one pick per trace: picking a trace again replaces its pick
 
         Click central mouse button (wheel) to erase a pick
 
@@ -413,22 +413,11 @@ class ManualPickMixin:
                         trace = self.itrace
                         sht = self.p_s
                         stn = self.p_r
-                        npi = self.traces.npick[trace]
-                        self.traces.npick[trace] += 1
-                        print(f"Pick nr {self.traces.npick[trace]} at shot "
-                              + f"{sht+1}, receiver {stn+1}")
-                        try:
-                            self.traces.pick_times[trace][npi] = self.t_pk[i]
-                            self.traces.pick_times_min[trace][npi] =\
-                                self.t_pk[i]-umin
-                            self.traces.pick_times_max[trace][npi] =\
-                                self.t_pk[i]+umin
-                        except (KeyError, IndexError, NameError):
-                            self.traces.pick_times[trace].append(self.t_pk[i])
-                            self.traces.pick_times_min[trace].append(
-                                self.t_pk[i]-umin)
-                            self.traces.pick_times_max[trace].append(
-                                self.t_pk[i]+umin)
+# Only one pick per trace: an existing pick is replaced
+                        self.traces.set_pick(trace, self.t_pk[i],
+                                             self.t_pk[i]-umin,
+                                             self.t_pk[i]+umin)
+                        print(f"Pick at shot {sht+1}, receiver {stn+1}")
                     self.drawNew(True)
                     self.traces.storePicks()
                     self.end = True
@@ -445,15 +434,18 @@ class ManualPickMixin:
                     trace = self.itrace
                     sht = self.p_s
                     stn = self.p_r
-                    npi = self.traces.npick[trace]
-                    self.traces.npick[trace] += 1
-                    print(f"Pick nr {self.traces.npick[trace]} at shot "
-                          + f"{sht+1}, receiver {stn+1}")
-                    try:
-                        self.traces.pick_times[trace][npi] = tpk
-                    except (KeyError, IndexError, NameError):
-                        self.traces.pick_times[trace].append(tpk)
-                    self.canvas = self.lin.figure.canvas
+                    self.canvas = figure.canvas
+# Only one pick per trace: an existing pick is replaced and its symbol erased
+                    if self.traces.npick[trace] > 0:
+                        print(f"Replace pick at shot {sht+1}, receiver "
+                              + f"{stn+1}")
+                        self.removePickArtists(self.n_tr)
+                        self.canvas.draw()
+                    else:
+                        print(f"Pick at shot {sht+1}, receiver {stn+1}")
+# Uncertainty limits are defined by the second click
+                    self.traces.set_pick(trace, tpk)
+                    npi = 0
                     x_coor = [self.x[self.n_tr]-0.3, self.x[self.n_tr]+0.3]
                     y_coor = [tpk, tpk]
                     self.lin, = self.axes[self.fig_plotted].plot(
@@ -493,21 +485,9 @@ class ManualPickMixin:
                     return
                 print(f"Erase pick nr {self.ipk+1} at shot {sht+1},"
                       + f"receiver {stn+1}")
-                xx = self.x[self.n_tr]
-                x_c = [xx-0.3, xx+0.3, xx, xx, xx]
-                yy = self.traces.pick_times[trace][self.ipk]
-                try:
-                    yy1 = self.traces.pick_times_min[trace][self.ipk]
-                    yy2 = self.traces.pick_times_max[trace][self.ipk]
-                    y_c = [yy, yy, yy, yy1, yy2]
-                except IndexError:
-                    y_c = [yy, yy, yy, yy, yy]
-# TO DO: I did not yet find a way to simply erase the drawing of a pick (except
-#        redrawing). Therefore, for the moment, the pick is only hidden,
-#        plotting it in white
-                self.lin, = self.axes[self.fig_plotted].plot(x_c, y_c, "w")
-                self.axes[self.fig_plotted].draw_artist(self.lin)
-                self.canvas.blit(self.axes[self.fig_plotted].bbox)
+# Erase the drawing of the pick (only one pick per trace)
+                self.removePickArtists(self.n_tr)
+                figure.canvas.draw()
                 if npi > 1:
                     if self.ipk < npi-1:
                         for i in range(self.ipk+1, npi):
@@ -537,13 +517,18 @@ class ManualPickMixin:
                             append(tpk+umin)
                 self.lin.set_animated(False)
                 self.finish = True
-                self.lin.figure.canvas.mpl_disconnect(self.cidpress)
+                figure.canvas.mpl_disconnect(self.cidpress)
                 self.drawNew(True)
 # Change help text to main module
                 self.setHelp(self.main_text)
                 self.traces.storePicks()
                 self.end = True
 
+# The help lines drawn below (air wave, nearby picks) must not change the axis
+# limits: freeze them
+        ax_pick = self.axes[self.fig_plotted]
+        ax_pick.set_xlim(ax_pick.get_xlim())
+        ax_pick.set_ylim(ax_pick.get_ylim())
 # Plot lines in positive and negative direction corresponding to air wave
 # arrivals
         xx = self.x[(self.x >= self.x_zoom_min) & (self.x <= self.x_zoom_max)]
@@ -610,7 +595,7 @@ class ManualPickMixin:
 
 # Prepare self.lin to plot picks into.
         self.lin, = self.axes[self.fig_plotted].plot(xpk, tpk, animated=True)
-        self.cidpress = self.lin.figure.canvas.mpl_connect(
+        self.cidpress = figure.canvas.mpl_connect(
             'button_press_event', onPress)
         while self.end is False:
             QtCore.QCoreApplication.processEvents()

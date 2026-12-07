@@ -2018,7 +2018,7 @@ class Utilities:
 # redraw filtered data
         self.main.window.v = np.transpose(vt)
         for it, t in enumerate(self.main.window.actual_traces):
-            ifile = self.traces.shot[t]
+            ifile = self.traces.file[t]
             itrace = self.traces.trace[t]
             if self.traces.amplitudes[t] > 0:
                 self.data.st[ifile][itrace].data =\

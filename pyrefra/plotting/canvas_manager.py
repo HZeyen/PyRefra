@@ -77,6 +77,19 @@ class HelpLabel(QtWidgets.QLabel):
 SEISMOGRAM_MARGINS = {"left": 100., "right": 25., "bottom": 60., "top": 50.}
 
 
+def seismogram_axes_fractions(w_pt, h_pt):
+    """
+    Position of the seismogram axes (left, right, bottom, top, as fractions
+    of the figure) for a figure of w_pt x h_pt points.
+    """
+    m = SEISMOGRAM_MARGINS
+    left = min(m["left"]/w_pt, 0.3)
+    right = max(1.-m["right"]/w_pt, left+0.1)
+    bottom = min(m["bottom"]/h_pt, 0.3)
+    top = max(1.-m["top"]/h_pt, bottom+0.1)
+    return left, right, bottom, top
+
+
 def fit_seismogram_margins(fig):
     """
     Reduce the white space around the axes of a seismogram figure to what the
@@ -88,11 +101,7 @@ def fit_seismogram_margins(fig):
     w_pt, h_pt = fig.get_size_inches()*72.
     if w_pt <= 0 or h_pt <= 0:
         return
-    m = SEISMOGRAM_MARGINS
-    left = min(m["left"]/w_pt, 0.3)
-    right = max(1.-m["right"]/w_pt, left+0.1)
-    bottom = min(m["bottom"]/h_pt, 0.3)
-    top = max(1.-m["top"]/h_pt, bottom+0.1)
+    left, right, bottom, top = seismogram_axes_fractions(w_pt, h_pt)
     fig.subplots_adjust(left=left, right=right, bottom=bottom, top=top)
 
 

@@ -41,6 +41,10 @@ from PyQt5 import QtCore, QtWidgets
 
 # Width (in decades of coverage) over which the shading fades below cut-off
 FADE_DECADES = 0.5
+# Space around the model panels, in points: axis labels on the left and the
+# bottom, colour bars with their labels on the right, titles above
+MODEL_MARGINS = {"left": 62., "right": 92., "top": 52., "bottom": 46.,
+                 "gap": 32., "cbar_pad": 8., "cbar_width": 14.}
 
 
 @dataclass
@@ -117,17 +121,106 @@ def add_crosses(ax):
     return line
 
 
+class InversionProgress:
+    """
+    Small window shown during the inversion: iteration number, data misfit
+    chi2 of each iteration and a progress bar.
+
+    The bar shows the fraction of the maximum number of iterations if one is
+    given, otherwise how far chi2 has come down from its starting value
+    towards the target chi2 = 1 (on a logarithmic scale).
+
+    Usage: progress = InversionProgress(max_iter); then
+    mgr.inv.setPostStep(progress.step) before mgr.invert(...);
+    progress.message("...") for other phases; progress.close() at the end.
+    """
+
+    def __init__(self, max_iter=0, parent=None):
+        self.max_iter = int(max_iter) if max_iter and max_iter < 1000 else 0
+        self.chi2_0 = None
+        self.history = []
+        self.dialog = QtWidgets.QProgressDialog(parent)
+        self.dialog.setWindowTitle("Tomography inversion")
+        self.dialog.setCancelButton(None)
+        self.dialog.setMinimumDuration(0)
+        self.dialog.setAutoClose(False)
+        self.dialog.setAutoReset(False)
+        self.dialog.setMinimumWidth(520)
+        self.dialog.setRange(0, 1000)
+        self.dialog.setValue(0)
+        self.message("Building the mesh and the starting model, first "
+                     "forward calculation...")
+        self.dialog.show()
+        self._refresh()
+
+    @staticmethod
+    def _refresh():
+        QtWidgets.QApplication.processEvents()
+
+    def message(self, text):
+        """Show a text without changing the progress bar."""
+        self.dialog.setLabelText(text)
+        self._refresh()
+
+    def step(self, iteration, inv):
+        """Post-step function of the pyGIMLi inversion."""
+        try:
+            chi2 = float(inv.chi2())
+        except Exception:
+            chi2 = np.nan
+        if iteration == 0 or self.chi2_0 is None:
+            self.chi2_0 = chi2
+            self.history = []
+            text = (f"Starting model: chi² = {chi2:.2f}\n"
+                    "Iteration 1 running...")
+        else:
+            self.history.append(chi2)
+            last = ", ".join(f"{c:.2f}" for c in self.history[-6:])
+            if len(self.history) > 6:
+                last = "..., "+last
+            of = f" of {self.max_iter}" if self.max_iter else ""
+            if chi2 <= 1. or (self.max_iter and iteration >= self.max_iter):
+                nxt = "Finished: calculating rays, preparing the plots..."
+            else:
+                nxt = (f"Iteration {iteration+1} running (unless the misfit "
+                       "does not decrease any more)...")
+            text = (f"Iteration {iteration}{of} done: chi² = {chi2:.2f}"
+                    f"  (target: 1)\nchi² per iteration: {last}\n"
+                    f"Starting model: chi² = {self.chi2_0:.2f}.\n{nxt}")
+        self.dialog.setLabelText(text)
+        self.dialog.setValue(int(round(1000*self._fraction(iteration,
+                                                            chi2))))
+        self._refresh()
+
+    def _fraction(self, iteration, chi2):
+        if self.max_iter:
+            frac = iteration/self.max_iter
+        else:
+            frac = 0.
+        c0 = self.chi2_0
+        if c0 is not None and np.isfinite(chi2) and c0 > 1. and chi2 > 0:
+            frac = max(frac, np.log(c0/chi2)/np.log(c0))
+        return float(np.clip(frac, 0., 1.))
+
+    def close(self):
+        self.dialog.setValue(1000)
+        self.dialog.close()
+        self._refresh()
+
+
 class _Page(QtWidgets.QWidget):
     """Tab page with a matplotlib figure, its toolbar and optional controls."""
 
     def __init__(self, controls=None):
         super().__init__()
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(2, 2, 2, 2)
+        layout.setSpacing(2)
         if controls is not None:
             layout.addLayout(controls)
         self.fig = Figure()
         self.canvas = FigureCanvas(self.fig)
-        layout.addWidget(self.canvas)
+        layout.addWidget(self.canvas, stretch=1)
         layout.addWidget(NavigationToolbar(self.canvas, self))
 
 
@@ -140,6 +233,7 @@ class InversionResultsWindow(QtWidgets.QWidget):
         self.setWindowTitle("Tomography results")
         self.resize(1600, 1000)
         layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(2, 2, 2, 2)
         self.tabs = QtWidgets.QTabWidget()
         layout.addWidget(self.tabs)
 
@@ -285,21 +379,53 @@ class InversionResultsWindow(QtWidgets.QWidget):
                 ax.text(1., 1.01, res.dir_end, transform=ax.transAxes,
                         ha="right", va="bottom", fontsize=11)
         sm = ScalarMappable(norm=self.vnorm, cmap=res.cmap)
-        for ax in (self.ax_start, self.ax_final):
-            fig.colorbar(sm, ax=ax, label="Velocity [m/s]", pad=0.01,
-                         fraction=0.04, extend="both")
-        cb = fig.colorbar(pc_cov, ax=self.ax_cov, pad=0.01, fraction=0.04,
+# Colour bars in axes of their own, placed by _layout_model
+        self.model_axes = list(axs)
+        self.model_caxes = [fig.add_axes([0.9, 0.1, 0.01, 0.2])
+                            for _ in axs]
+        for cax in self.model_caxes[:2]:
+            fig.colorbar(sm, cax=cax, label="Velocity [m/s]", extend="both")
+        cb = fig.colorbar(pc_cov, cax=self.model_caxes[2],
                           label="log10(ray length [m])")
         self.cut_line = cb.ax.axhline(self.cutoff(), color="tab:blue", lw=2)
         if res.title:
-            fig.suptitle(res.title, fontsize=14, fontweight="bold")
-        self.ve_text = fig.text(0.99, 0.01, "", ha="right", va="bottom",
+            fig.suptitle(res.title, fontsize=14, fontweight="bold",
+                         y=0.995, va="top")
+        self.ve_text = fig.text(0.995, 0.005, "", ha="right", va="bottom",
                                 fontsize=10)
         if getattr(self, "_ve_cid", None) is None:
             self._ve_cid = fig.canvas.mpl_connect(
-                "resize_event", self._update_exaggeration)
-        self._update_exaggeration()
+                "resize_event", self._model_resize)
+        self._model_resize()
         self.update_model_page()
+
+    def _model_resize(self, *args):
+        self._layout_model()
+        self._update_exaggeration()
+
+    def _layout_model(self):
+        """
+        Make the three model panels as large as possible: the margins around
+        them are fixed in points (room for labels and colour bars only), so
+        they keep the same size when the window size changes.
+        """
+        fig = self.model_page.fig
+        w_pt, h_pt = fig.get_size_inches()*72.
+        if w_pt <= 0 or h_pt <= 0:
+            return
+        m = MODEL_MARGINS
+        top = m["top"] if self.res.title else m["top"]-18.
+        width = w_pt-m["left"]-m["right"]
+        height = (h_pt-top-m["bottom"]-2*m["gap"])/3.
+        if width <= 10 or height <= 10:
+            return
+        for k, (ax, cax) in enumerate(zip(self.model_axes, self.model_caxes)):
+            y_top = h_pt-top-k*(height+m["gap"])
+            ax.set_position([m["left"]/w_pt, (y_top-height)/h_pt,
+                             width/w_pt, height/h_pt])
+            cax.set_position([(m["left"]+width+m["cbar_pad"])/w_pt,
+                              (y_top-height)/h_pt, m["cbar_width"]/w_pt,
+                              height/h_pt])
 
     def _update_exaggeration(self, *args):
         """Write the vertical exaggeration of the model panels."""
@@ -451,7 +577,7 @@ class InversionResultsWindow(QtWidgets.QWidget):
                            (self.progress_page, "progress"),
                            (self.data_page, "data")):
             if page is self.model_page:
-                self._update_exaggeration()
+                self._model_resize()
             page.fig.savefig(f"{prefix}_{name}.png", dpi=120)
 
 

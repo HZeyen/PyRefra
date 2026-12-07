@@ -73,6 +73,22 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
     The methods are implemented in the mixin classes listed above.
     """
 
+    def closeEvent(self, event):
+        """
+        When the data window is closed (also with the window's close button),
+        close all other PyRefra windows and all matplotlib.pyplot figures, so
+        that no window stays open after the program has finished.
+        """
+        for w in QtWidgets.QApplication.topLevelWidgets():
+            if w is not self and w.isVisible():
+                w.close()
+        try:
+            import matplotlib.pyplot as plt
+            plt.close("all")
+        except Exception:
+            pass
+        super().closeEvent(event)
+
     def __init__(self, main):
         super(Window, self).__init__()
         self.view_state = ViewState()

@@ -131,6 +131,9 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
 # all potential triggers for Sta-Lta earlier then t = offset/v_max_trigger are
 #     ignored
         self.v_max_trigger = 2000
+# Sta-Lta trigger threshold: > 1 is an STA/LTA ratio, <= 1 a fraction of the
+# maximum ratio of each trace (0.5 = behaviour of earlier versions)
+        self.sta_lta_threshold = 0.5
         self.w_anim = None
         self.w_picks = None
 # Set initial zoom limits such that all data may be plotted on the screen
@@ -203,7 +206,7 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
         self.animate_text = "Animation of spatial wave image. To return to "\
             + "seismograms click on file in right window"
 
-        self.help = QtWidgets.QLabel(self)
+        self.help = None
         self.setHelp(self.main_text)
 
 

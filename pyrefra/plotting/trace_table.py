@@ -13,7 +13,8 @@ Contains the following Class:
 
 import os
 import numpy as np
-from PyQt5 import QtCore, QtWidgets
+import matplotlib
+from PyQt5 import QtCore, QtGui, QtWidgets
 
 # Column titles of the table, in order
 COLUMNS = ["Geophone", "Shot", "Shot x [m]", "Shot y [m]", "Shot z [m]",
@@ -50,6 +51,41 @@ class _Item(QtWidgets.QTableWidgetItem):
             return str(a) < str(b)
 
 
+RESIDUAL_COLUMN = COLUMNS.index("Residual [s]")
+RESIDUAL_CMAP = "RdBu_r"
+
+
+def residual_limit(traces):
+    """
+    Colour scale limit of the residuals: largest |picked - calculated| time
+    of the whole data set (95% quantile, so one outlier does not make all
+    other cells white). The same scale is used for all gathers.
+    """
+    calc_t = getattr(traces, "calc_t", None)
+    if calc_t is None:
+        return None
+    res = []
+    for ntr in range(min(len(calc_t), len(traces.npick))):
+        if traces.npick[ntr] > 0:
+            tp = _number(traces.pick_times[ntr][0])
+            tc = _number(calc_t[ntr])
+            if tp is not None and tc is not None:
+                res.append(abs(tp-tc))
+    if not res:
+        return None
+    lim = float(np.quantile(res, 0.95))
+    return lim if lim > 0 else None
+
+
+def residual_brushes(residual, limit, cmap):
+    """Background and text brushes of a residual cell."""
+    r, g, b, _ = cmap(0.5+0.5*np.clip(residual/limit, -1., 1.))
+    back = QtGui.QBrush(QtGui.QColor.fromRgbF(r, g, b))
+    light = 0.299*r+0.587*g+0.114*b
+    text = QtGui.QBrush(QtGui.QColor("black" if light > 0.5 else "white"))
+    return back, text
+
+
 def _number(value):
     """Return value as float, or None if it is missing or not a number."""
     try:
@@ -80,6 +116,7 @@ class TraceTableMixin:
         page = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(page)
         self.table_title = QtWidgets.QLabel(page)
+        self.table_title.setWordWrap(True)
         layout.addWidget(self.table_title)
         self.trace_table = QtWidgets.QTableWidget(page)
         self.trace_table.setColumnCount(len(COLUMNS))
@@ -131,6 +168,8 @@ class TraceTableMixin:
         table.clearContents()
         table.setRowCount(len(actual))
         npicks = 0
+        res_lim = residual_limit(traces)
+        res_cmap = matplotlib.colormaps[RESIDUAL_CMAP]
         for row, ntr in enumerate(actual):
             sht = int(traces.shot[ntr])
             rec = int(traces.receiver[ntr])
@@ -182,7 +221,13 @@ class TraceTableMixin:
                 (status, "{}"), (fname, "{}"),
                 (int(traces.trace[ntr])+1, "{}")]
             for col, (value, fmt) in enumerate(values):
-                table.setItem(row, col, _Item(value, fmt))
+                item = _Item(value, fmt)
+                if col == RESIDUAL_COLUMN and value is not None\
+                        and res_lim is not None:
+                    back, text = residual_brushes(value, res_lim, res_cmap)
+                    item.setBackground(back)
+                    item.setForeground(text)
+                table.setItem(row, col, item)
         table.setSortingEnabled(True)
         table.resizeColumnsToContents()
 
@@ -193,4 +238,9 @@ class TraceTableMixin:
         text = f"{title}  —  {len(actual)} traces, {npicks} picked"
         if calc_t is None:
             text += "; calculated times: none yet (run an inversion)"
+        elif res_lim is not None:
+            text += ("; residual colours: red = picked later than "
+                     "calculated, blue = earlier, full colour at "
+                     f"±{res_lim*1000:.2f} ms (95% of all residuals)")
+        self.table_title.setToolTip(text)
         self.table_title.setText(text)

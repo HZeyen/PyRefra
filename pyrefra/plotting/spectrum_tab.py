@@ -105,8 +105,12 @@ class SpectrumTabMixin:
                         if not m.endswith("_r")), key=str.lower)
         self.fft_cmap.addItems(names)
         self.fft_cmap.setCurrentText(DEFAULT_COLORMAP)
+# Narrow box (some colormap names are long), the list itself is wider
         self.fft_cmap.setSizeAdjustPolicy(
-            QtWidgets.QComboBox.AdjustToContents)
+            QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.fft_cmap.setMinimumContentsLength(12)
+        self.fft_cmap.view().setMinimumWidth(
+            self.fft_cmap.view().sizeHintForColumn(0)+30)
         self.fft_cmap.setSizePolicy(QtWidgets.QSizePolicy.Fixed,
                                     QtWidgets.QSizePolicy.Fixed)
         self.fft_cmap.setMaxVisibleItems(25)

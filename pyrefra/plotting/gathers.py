@@ -95,6 +95,7 @@ class GatherMixin:
             pass
         else:
             self.Change_colors.setEnabled(True)
+        self.updateTraceTable()
 
     def gatherXLimits(self, key=None):
         """
@@ -221,6 +222,7 @@ class GatherMixin:
                        self.axes[self.fig_plotted])
         if self.PlotCalculatedTimes.isChecked():
             self.plotCalcPicks()
+        self.updateTraceTable()
         self.main.function = "main"
 
     def plotReceiver(self, ax, irec):
@@ -394,6 +396,7 @@ class GatherMixin:
                        self.axes[self.fig_plotted])
         if self.PlotCalculatedTimes.isChecked():
             self.plotCalcPicks()
+        self.updateTraceTable()
         self.main.function = "main"
 
     def plotDistance(self, ax, dist):
@@ -557,6 +560,7 @@ class GatherMixin:
                        self.axes[self.fig_plotted])
         if self.PlotCalculatedTimes.isChecked():
             self.plotCalcPicks()
+        self.updateTraceTable()
         self.main.function = "main"
 
     def plotShot(self, ax, sh0):
@@ -763,6 +767,7 @@ class GatherMixin:
                        self.axes[self.fig_plotted])
         if self.PlotCalculatedTimes.isChecked():
             self.plotCalcPicks()
+        self.updateTraceTable()
         self.main.function = "main"
 
     def plotFile(self, ax, isht):

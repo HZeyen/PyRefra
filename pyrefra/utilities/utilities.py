@@ -31,7 +31,8 @@ from sklearn.linear_model import LinearRegression
 
 from ..plotting.refraPlot import newWindow
 from ..plotting.band_select import select_band
-from ..plotting.inversion_results import (InversionResult,
+from ..plotting.inversion_results import (InversionProgress,
+                                          InversionResult,
                                           InversionResultsWindow)
 from matplotlib.figure import Figure
 
@@ -2482,34 +2483,30 @@ class Utilities:
             self.mgr = TravelTimeManager()
             if opt_flag:
                 self.mgr.inv.inv.setOptimizeLambda(True)
+# Progress window: iteration number and chi2 after every iteration
+            progress = InversionProgress(self.maxiter)
+            self.mgr.inv.setPostStep(progress.step)
 # Do tomography inversion. If maxiter == 0, stop iterationautomatically if
 # chi2<1 of if error does not decrease by more than 1% (dPhi=0.01) if
 # maxiter>0 stop iterations latest after maxiter iterations (but earlier if
 # one of the other conditions is fulfilled)
+            kwargs = dict(secNodes=3, paraMaxCellSize=self.max_cell,
+                          zWeight=self.zSmooth, vTop=self.vmin,
+                          vBottom=self.vmax, verbose=1, paraDepth=self.zmax,
+                          dPhi=0.01, lam=self.smooth,
+                          lambdaFactor=self.s_fact)
             if self.maxiter < 1:
-                if self.vmin_limit == 0 and self.vmax_limit == 0:
-                    self.mgr.invert(
-                        self.scheme, secNodes=3, paraMaxCellSize=self.max_cell,
-                        zWeight=self.zSmooth, vTop=self.vmin,
-                        vBottom=self.vmax, verbose=1, paraDepth=self.zmax,
-                        dPhi=0.01, lam=self.smooth, lambdaFactor=self.s_fact,
-                        maxIter=1000)
-                else:
-                    self.mgr.invert(
-                        self.scheme, secNodes=3, paraMaxCellSize=self.max_cell,
-                        zWeight=self.zSmooth, vTop=self.vmin,
-                        vBottom=self.vmax, verbose=1, paraDepth=self.zmax,
-                        dPhi=0.01, lam=self.smooth,
-                        limits=[self.vmin_limit, self.vmax_limit],
-                        lambdaFactor=self.s_fact, maxIter=1000)
+                kwargs["maxIter"] = 1000
+                if self.vmin_limit != 0 or self.vmax_limit != 0:
+                    kwargs["limits"] = [self.vmin_limit, self.vmax_limit]
             else:
-                self.mgr.invert(
-                    self.scheme, secNodes=3, paraMaxCellSize=self.max_cell,
-                    zWeight=self.zSmooth, vTop=self.vmin, vBottom=self.vmax,
-                    maxIter=self.maxiter, verbose=1, paraDepth=self.zmax,
-                    dPhi=0.01, lam=self.smooth,
-                    limits=[self.vmin_limit, self.vmax_limit],
-                    lambdaFactor=self.s_fact)
+                kwargs["maxIter"] = self.maxiter
+                kwargs["limits"] = [self.vmin_limit, self.vmax_limit]
+            try:
+                self.mgr.invert(self.scheme, **kwargs)
+            finally:
+                self.mgr.inv.setPostStep(None)
+                progress.close()
 # pass starting model from slowness to velocity
             self.startModel = 1./self.mgr.fop.startModel()
 # get final model
@@ -2782,7 +2779,7 @@ class Utilities:
         if self.w_tomo is not None:
             self.w_tomo.close()
         self.w_tomo = InversionResultsWindow(result)
-        self.w_tomo.show()
+        self.w_tomo.showMaximized()
         QtWidgets.QApplication.processEvents()
         print("Results plotted")
 
@@ -3325,13 +3322,15 @@ class Utilities:
                 for j in range(data_p.shape[1]):
                     fo.write(f"{data_p[i,j]:0.3f} ")
                 fo.write("\n")
-        w_shavi = newWindow("Shavi interpolated")
-        figsha = w_shavi.fig
-        _ = figsha.add_subplot(111)
-        plt.imshow(data_p, extent=(Xi.min()-dx/2, Xi.max()+dx/2,
-                                   -Zi.max()-dx/2, -Zi.min()+dx/2))
-        plt.plot(points[:, 0], -points[:, 1], "k.", ms=1)
-        plt.show()
+# Plot into the window's own figure (not with pyplot, which would open an
+# additional matplotlib window that stays open when PyRefra is closed)
+        self.w_shavi = newWindow("Shavi interpolated")
+        ax_sha = self.w_shavi.fig.add_subplot(111)
+        ax_sha.imshow(data_p, extent=(Xi.min()-dx/2, Xi.max()+dx/2,
+                                      -Zi.max()-dx/2, -Zi.min()+dx/2))
+        ax_sha.plot(points[:, 0], -points[:, 1], "k.", ms=1)
+        self.w_shavi.canvas.draw()
+        self.w_shavi.show()
 
         print(f"ShaVi model: nx = {nx}, nz = {nz}, bytes = {nx*nz*4}")
         print(f"             dx: {dx:0.3f}, dt: {s_inter:0.6f}\n")
@@ -3644,7 +3643,6 @@ class Utilities:
         fig_ps.set_figwidth(15)
         fig_ps.set_figheight(13)
         gs = GridSpec(15, 13, figure=fig_ps)
-        plt.tight_layout()
 # Axis for pseudo velocities
         ax_pv = fig_ps.add_subplot(gs[:7, :])
 # Axis for local slownesses
@@ -3939,7 +3937,6 @@ class Utilities:
 # Create window for plotting of checkerboard results
         self.w_check = newWindow("Checkerboard results")
         self.figck = self.w_check.fig
-        plt.tight_layout()
         self.gs = GridSpec(15, 15, figure=self.figck)
 # Axis for forward model
         self.ax_forward = self.figck.add_subplot(self.gs[:6, :6])

@@ -614,6 +614,18 @@ class Main(QtWidgets.QWidget):
                 self.window.w_anim.close()
             if self.window.w_picks:
                 self.window.w_picks.close()
+# Other windows that may have been opened (pseudo-velocities, checkerboard
+# test, ShaVi model) and any figure opened through matplotlib.pyplot, so that
+# no empty matplotlib window stays on the screen
+            for name in ("w_pseudo", "w_check", "w_shavi"):
+                w = getattr(self.utilities, name, None)
+                if w is not None:
+                    w.close()
+            try:
+                import matplotlib.pyplot as plt
+                plt.close("all")
+            except Exception:
+                pass
             if np.amax(self.traces.npick) > 0:
                 self.traces.storePicks()
             try:

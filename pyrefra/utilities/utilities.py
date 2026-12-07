@@ -1732,7 +1732,7 @@ class Utilities:
             True if filter was applied, False if filter cancelled
 
         """
-        from PyRefra import Seg2_Slide
+        from ..Pyrefra import Seg2_Slide
         nsamp = np.size(data, 0)
         ntrace = np.size(data, 1)
         dx = x[1]-x[0]

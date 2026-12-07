@@ -191,6 +191,8 @@ class Utilities:
         self.zmax_plt = 20.
 # If ray_flag=True plot rays of last iteration onto plot of final model
         self.rays_flag = False
+# If mesh_flag=True draw the cells of the inversion mesh on the final model
+        self.mesh_flag = False
 # mgr contains the pygimli manager
         self.mgr = None
 # startmodel contains the starting model
@@ -2413,13 +2415,15 @@ class Utilities:
                      "Velocity color scale max [m/s]",
                      "Type of color scale:",
                      self.model_colors,
-                     "Plot rays on final model"],
+                     "Plot rays on final model",
+                     "Show mesh cells on final model"],
                     ["e", "e", "e", "e", "e", "e", "e", "e", "e", "e", "l",
-                     "e", "e", "l", "b", "c"],
+                     "e", "e", "l", "b", "c", "c"],
                     [self.zmax, self.max_cell, self.smooth, self.s_fact, self.zSmooth,
                      self.maxiter, self.vmin, self.vmax, self.vmin_limit,
                      self.vmax_limit, None, self.v_scale_min, self.v_scale_max,
-                     None, self.color_number, None], "Inversion parameters")
+                     None, self.color_number, None, int(self.mesh_flag)],
+                    "Inversion parameters")
 
             if not okButton:
                 print("\n Inversion cancelled")
@@ -2465,6 +2469,7 @@ class Utilities:
                 self.rays_flag = True
             else:
                 self.rays_flag = False
+            self.mesh_flag = int(results[16]) > -1
 
 # Initialize PyGimli TravelTime Manager and set control parameters
             self.mgr = TravelTimeManager()
@@ -2604,10 +2609,12 @@ class Utilities:
                  "Velocity color scale min [m/s]",
                  "Velocity color scale max [m/s]",
                  "Type of color scale:", self.model_colors,
-                 "Maximum depth [m]", "Plot rays on final model"],
-                ["l", "e", "e", "l", "b", "e", "c"],
+                 "Maximum depth [m]", "Plot rays on final model",
+                 "Show mesh cells on final model"],
+                ["l", "e", "e", "l", "b", "e", "c", "c"],
                 [None, self.v_scale_min, self.v_scale_max, None,
-                 self.color_number, self.zmax_plt, None], "Change color scale")
+                 self.color_number, self.zmax_plt, int(self.rays_flag),
+                 int(self.mesh_flag)], "Change color scale")
             if okBut is False:
                 self.main.function = "main"
                 return
@@ -2628,6 +2635,7 @@ class Utilities:
                 self.rays_flag = True
             else:
                 self.rays_flag = False
+            self.mesh_flag = int(res[7]) > -1
 # If color scales are negative (default in first dialog box), they are set
 #    to the quantiles rounded to the next 100 m/s
         self.main.function = "inver"
@@ -2724,11 +2732,6 @@ class Utilities:
                                 fontsize=self.tick_size_sec+2)
         ax_xmin, ax_xmax = self.ax_start.get_xlim()
         ax_ymin, ax_ymax = self.ax_start.get_ylim()
-        xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-        ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-        txt = self.ax_start.text(xtxt, ytxt, "B", horizontalalignment="left",
-                                 verticalalignment="bottom", fontsize=12)
-        txt.set_bbox(dict(facecolor="white"))
 # Share x and y axis parameters with ray plot and plot of final model
         self.ax_rays.sharex(self.ax_start)
         self.ax_mod.sharex(self.ax_start)
@@ -2757,11 +2760,6 @@ class Utilities:
         self.ax_rays.set_title(self.cov_txt, fontsize=self.tick_size_sec+2)
         ax_xmin, ax_xmax = self.ax_rays.get_xlim()
         ax_ymin, ax_ymax = self.ax_rays.get_ylim()
-        xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-        ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-        txt = self.ax_rays.text(xtxt, ytxt, "C", horizontalalignment="left",
-                                verticalalignment="bottom", fontsize=12)
-        txt.set_bbox(dict(facecolor="white"))
         print("Rays plotted")
 # Interpolate coverage like final model
         self.triang = tri.Triangulation(
@@ -2827,6 +2825,11 @@ class Utilities:
         if self.rays_flag:
             _ = self.mgr.drawRayPaths(ax=self.ax_mod, color="black", lw=0.3,
                                       alpha=0.5)
+# Cells of the inversion mesh (outlines only)
+        if self.mesh_flag:
+            pg.viewer.mpl.drawMeshBoundaries(
+                self.ax_mod, pg.Mesh(self.mgr.paraDomain), fitView=False,
+                lw=0.2, color=(0.3, 0.3, 0.3, 0.8))
         ticks_x_mod = self.window.set_ticks(self.xax_min, self.xax_max,
                                             ntick=10)
         self.ax_mod.set_xticks(ticks_x_mod)
@@ -2851,11 +2854,6 @@ class Utilities:
             ax_xmax, ax_ymax+(ax_ymax-ax_ymin)*0.01, self.main.dir_end,
             horizontalalignment="right", verticalalignment="bottom",
             fontsize=14)
-        xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-        ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-        txt = self.ax_mod.text(xtxt, ytxt, "A", horizontalalignment="left",
-                               verticalalignment="bottom", fontsize=12)
-        txt.set_bbox(dict(facecolor="white"))
         self.figinv.suptitle(self.main.title, fontsize=16, fontweight="heavy")
         self.figinv.subplots_adjust(top=0.92)
 
@@ -2942,11 +2940,6 @@ class Utilities:
             ax_xmin, ax_xmax = self.ax_chi.get_xlim()
             ax_ymin, ax_ymax = self.ax_chi.get_ylim()
             self.ax_chi.set_ylim(0., ax_ymax)
-            xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-            ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-            txt = self.ax_chi.text(xtxt, ytxt, "F", horizontalalignment="left",
-                                   verticalalignment="bottom", fontsize=12)
-            txt.set_bbox(dict(facecolor="white"))
 #            self.ax_chi.tick_params(axis='both', labelsize=18)
 
 # Plot average traveltime differences for shots and receivers
@@ -2965,12 +2958,6 @@ class Utilities:
             self.ax_av_diff.legend(bbox_to_anchor=(1, 1), loc="upper right")
             ax_xmin, ax_xmax = self.ax_av_diff.get_xlim()
             ax_ymin, ax_ymax = self.ax_av_diff.get_ylim()
-            xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-            ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-            txt = self.ax_av_diff.text(xtxt, ytxt, "G",
-                                       horizontalalignment="left",
-                                       verticalalignment="bottom", fontsize=12)
-            txt.set_bbox(dict(facecolor="white"))
 #            self.ax_av_diff.tick_params(axis='both', labelsize=18)
             print("Average differences plotted")
 
@@ -2999,11 +2986,6 @@ class Utilities:
             self.ax_tt.tick_params(axis='both', labelsize=self.tick_size_sec)
             ax_xmin, ax_xmax = self.ax_tt.get_xlim()
             ax_ymin, ax_ymax = self.ax_tt.get_ylim()
-            xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-            ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-            txt = self.ax_tt.text(xtxt, ytxt, "D", horizontalalignment="left",
-                                  verticalalignment="bottom", fontsize=12)
-            txt.set_bbox(dict(facecolor="white"))
             _ = plt.colorbar(gci1, ax=self.ax_tt, format='%.0f',
                              label="Times (ms)", ticks=ticks,
                              orientation='vertical', aspect=20)
@@ -3028,12 +3010,6 @@ class Utilities:
             self.ax_diff.tick_params(axis='both', labelsize=self.tick_size_sec)
             ax_xmin, ax_xmax = self.ax_diff.get_xlim()
             ax_ymin, ax_ymax = self.ax_diff.get_ylim()
-            xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-            ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-            txt = self.ax_diff.text(xtxt, ytxt, "E",
-                                    horizontalalignment="left",
-                                    verticalalignment="bottom", fontsize=12)
-            txt.set_bbox(dict(facecolor="white"))
             _ = plt.colorbar(gci3, ax=self.ax_diff, format='%.1f',
                              label="Calc - meas (ms)", ticks=ticks_d,
                              orientation='vertical', aspect=20)

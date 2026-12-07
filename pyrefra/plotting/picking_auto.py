@@ -420,13 +420,9 @@ class AutoPickMixin:
         # print(f"trace {ntrac}: offset: {off:0.2f}; search:("
         #       f"{t1:0.2f}-{t2:0.2f}), t[isamp]={t3:0.2f}, tmax={t4:0.2f}, "
         #       f"tpk1={t6:0.2f}, tpk2={t7:0.2f}")
-        self.traces.pick_times[trace].\
-            append(isamp*self.data.dt+self.data.t0)
-        self.traces.npick[trace] += 1
-        self.traces.pick_times_min[trace].\
-            append(self.traces.pick_times[trace][-1]-self.umin)
-        self.traces.pick_times_max[trace].\
-            append(self.traces.pick_times[trace][-1]+self.umin)
+        t_pick = isamp*self.data.dt+self.data.t0
+        self.traces.set_pick(trace, t_pick, t_pick-self.umin,
+                             t_pick+self.umin)
         return dm, off
 
     def Sta_Lta(self):
@@ -448,17 +444,32 @@ class AutoPickMixin:
         figure = self.figs[self.fig_plotted]
         results, okButton = self.main.dialog(
             ["Sta length [ms]", "Lta length [ms]",
-             "Only visible traces (y/n)"],
-            ["e", "e", "e"], [2, 100, "y"], "Sta-Lta parameter input")
+             "Only visible traces (y/n)",
+             "Trigger threshold:\n"
+             + "  > 1: STA/LTA ratio (e.g. 3)\n"
+             + "  <= 1: fraction of the maximum ratio of each trace"],
+            ["e", "e", "e", "e"], [2, 100, "y", self.sta_lta_threshold],
+            "Sta-Lta parameter input")
         trig = []
 
         if okButton is False:
             print("Picking cancelled")
+            self.main.function = "main"
             return
         S_time = float(results[0])/1000
         L_time = float(results[1])/1000
         if results[2].lower() == "n":
             visible_flag = False
+        try:
+            threshold = float(results[3])
+        except ValueError:
+            threshold = 0.
+        if threshold <= 0.:
+            print("Trigger threshold must be > 0, picking cancelled")
+            self.main.function = "main"
+            return
+        self.sta_lta_threshold = threshold
+        n_no_trigger = 0
         nsta = int(S_time/self.data.dt)
         nlta = int(L_time/self.data.dt)
         if visible_flag:
@@ -481,11 +492,21 @@ class AutoPickMixin:
             t_trig_min = abs(self.traces.offset[trace])/self.v_max_trigger
             n_trig_min = int((t_trig_min - self.data.t0)/self.data.dt)
             trg = trigger.recursive_sta_lta(self.v[i, :], nsta, nlta)
-            trg[0:n_trig_min] = 0
+            trg[0:max(n_trig_min, 0)] = 0
             indices = np.arange(len(trg))
-            j50 = indices[trg > max(trg)*0.5][0]
-            j25 = indices[trg > max(trg)*0.45][0]
-            j75 = indices[trg > max(trg)*0.55][0]
+# Trigger level: absolute STA/LTA ratio, or fraction of the trace maximum.
+# The uncertainty range is taken between 90% and 110% of the level.
+            if threshold > 1.:
+                level = threshold
+            else:
+                level = max(trg)*threshold
+            if not np.any(trg >= level):
+                n_no_trigger += 1
+                continue
+            j50 = indices[trg >= level][0]
+            j25 = indices[trg >= level*0.9][0]
+            above = indices[trg >= level*1.1]
+            j75 = above[0] if len(above) > 0 else int(np.argmax(trg))
             dminus = j25-j50
             dplus = j75-j50
             dav = int((dminus+dplus)/2)
@@ -502,11 +523,11 @@ class AutoPickMixin:
             t50 = self.data.time[j50]
             t25 = min(self.data.time[j25], t50-0.0005)
             t75 = max(self.data.time[j75], t50+0.0005)
-            self.traces.npick[trace] += 1
-            self.traces.pick_times[trace].append(t50)
-            self.traces.pick_times_max[trace].append(t75)
-            self.traces.pick_times_min[trace].append(t25)
+            self.traces.set_pick(trace, t50, t25, t75)
             trig.append(t50)
+        if n_no_trigger > 0:
+            print(f"Sta-Lta: threshold not reached on {n_no_trigger} "
+                  + "traces, no pick")
         self.background = figure.canvas.copy_from_bbox(figure.bbox)
         self.picksPlot(self.figs[self.fig_plotted],
                        self.axes[self.fig_plotted])
@@ -863,10 +884,11 @@ class AutoPickMixin:
                 continue
             i = j
             trace = self.actual_traces[i]
-            self.traces.npick[trace] += 1
-            self.traces.pick_times[trace].append(t_pick[j])
-            self.traces.pick_times_max[trace].append(t_pick[j]+unc)
-            self.traces.pick_times_min[trace].append(t_pick[j]-unc)
+# One pick per trace: as in Sta_Lta, existing (e.g. manual) picks are kept
+            if self.traces.npick[trace] > 0:
+                continue
+            self.traces.set_pick(trace, t_pick[j], t_pick[j]-unc,
+                                 t_pick[j]+unc)
         self.background = figure.canvas.copy_from_bbox(figure.bbox)
         self.picksPlot(self.figs[self.fig_plotted],
                        self.axes[self.fig_plotted])

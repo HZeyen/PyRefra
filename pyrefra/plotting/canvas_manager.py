@@ -2,7 +2,8 @@
 """
 Matplotlib/Qt widgets shared by the plotting modules.
 
-Contains the following Class:
+Contains the following Classes:
+    HelpLabel
     newWindow
 """
 
@@ -12,7 +13,63 @@ from matplotlib.backends.backend_qt5agg import (
         NavigationToolbar2QT as NavigationToolbar)
 from matplotlib.figure import Figure
 from datetime import datetime, date
-from PyQt5 import QtWidgets
+from PyQt5 import QtCore, QtGui, QtWidgets
+
+
+class HelpLabel(QtWidgets.QLabel):
+    """
+    Help bar at the bottom of the data window.
+
+    Its height is fixed (HELP_LINES lines of the normal font) and it never
+    asks for more width, so changing the help text never changes the size of
+    the seismogram. If a text does not fit, the font is reduced (down to
+    HELP_MIN_SIZE points); the full text is also shown as a tooltip.
+    """
+
+    HELP_LINES = 2
+    HELP_MIN_SIZE = 6.
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWordWrap(True)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
+                           QtWidgets.QSizePolicy.Fixed)
+        self.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+        self.setStyleSheet("QLabel {background-color: #fff2bf; color: black;"
+                           " border: 1px solid #d4b85a; padding: 1px 6px;}")
+        self.base_size = self.font().pointSizeF()
+        line = QtGui.QFontMetrics(self.font()).lineSpacing()
+        self.setFixedHeight(self.HELP_LINES*line + 8)
+        self.help_text = ""
+
+    def setHelpText(self, text):
+        """Show text, reducing the font size if it does not fit."""
+        self.help_text = text
+        self.setToolTip(text)
+        self.fitText()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fitText()
+
+    def fitText(self):
+        rect = self.contentsRect()
+        width = rect.width()-2
+        height = rect.height()
+        font = QtGui.QFont(self.font())
+        size = self.base_size
+        if width > 0 and self.help_text:
+            while size > self.HELP_MIN_SIZE:
+                font.setPointSizeF(size)
+                need = QtGui.QFontMetrics(font).boundingRect(
+                    QtCore.QRect(0, 0, width, 100000),
+                    QtCore.Qt.TextWordWrap, self.help_text).height()
+                if need <= height:
+                    break
+                size -= 0.5
+        font.setPointSizeF(max(size, self.HELP_MIN_SIZE))
+        self.setFont(font)
+        super().setText(self.help_text)
 
 # Space kept around seismogram axes, in points (1/72 inch): enough for the
 # tick labels (e.g. "-0.100"), axis labels and title, which are drawn in
@@ -220,12 +277,18 @@ class CanvasMixin:
             reopened
 
         This call has to be done after any modification of the graphics window
+
+        The help bar (HelpLabel) has a fixed height and never asks for more
+        width, so a long text cannot change the size of the seismogram.
         """
-        self.mplvl.removeWidget(self.help)
-        self.help.close()
-        self.help = QtWidgets.QLabel(self)
-        self.help.setMaximumHeight(15)
-        self.mplvl.addWidget(self.help)
+        if not isinstance(getattr(self, "help", None), HelpLabel):
+            old = getattr(self, "help", None)
+            if old is not None:
+                self.mplvl.removeWidget(old)
+                old.close()
+            self.help = HelpLabel(self)
+        if self.mplvl.indexOf(self.help) < 0:
+            self.mplvl.addWidget(self.help)
         self.help.show()
-        self.help.setText(text)
+        self.help.setHelpText(text)
         self.figs[self.fig_plotted].canvas.flush_events()

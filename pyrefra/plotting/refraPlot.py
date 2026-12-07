@@ -26,12 +26,14 @@ Contains the following Class:
     trace_processing.ProcessingMixin: original, originalScreen, changeAmp,
         tNorm, tGain, dGain, AGC, phasePlot, phaseCalc, traceMute, muteAir,
         muteBefore, muteAfter, muteTime, traceSign, changeSign, animateLine
+    trace_table.TraceTableMixin: setupTabs, updateTraceTable, fillTraceTable
 """
 
 import os
 import numpy as np
 from PyQt5 import QtWidgets, QtGui
 from PyQt5.uic import loadUiType
+import matplotlib
 from matplotlib.colors import TABLEAU_COLORS
 from matplotlib.figure import Figure
 from .canvas_manager import CanvasMixin, newWindow  # noqa: F401
@@ -42,8 +44,18 @@ from .picking_display import PickDisplayMixin
 from .picking_manual import ManualPickMixin
 from .render import RenderMixin
 from .trace_processing import ProcessingMixin
+from .trace_table import TraceTableMixin
 from .view_state import ViewState, install_state_access
 from .zoom import ZoomMixin
+
+# Font of all PyRefra graphs. DejaVu Sans Mono is shipped with matplotlib (same
+# look on every computer) and has a dotted zero, which avoids confusing 0 and O
+matplotlib.rcParams["font.family"] = "monospace"
+matplotlib.rcParams["font.monospace"] = ["DejaVu Sans Mono"]
+matplotlib.rcParams["mathtext.fontset"] = "custom"
+matplotlib.rcParams["mathtext.rm"] = "DejaVu Sans Mono"
+matplotlib.rcParams["mathtext.it"] = "DejaVu Sans Mono:italic"
+matplotlib.rcParams["mathtext.bf"] = "DejaVu Sans Mono:bold"
 
 # Ui_MainWindow, QMainWindow = loadUiType("refraWindow.ui")
 Ui_MainWindow, QMainWindow = loadUiType(
@@ -52,7 +64,8 @@ Ui_MainWindow, QMainWindow = loadUiType(
 
 class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
              InteractionMixin, PickDisplayMixin, ManualPickMixin,
-             AutoPickMixin, ProcessingMixin, QMainWindow, Ui_MainWindow):
+             AutoPickMixin, ProcessingMixin, TraceTableMixin, QMainWindow,
+             Ui_MainWindow):
     """
     Data window of PyRefra: plotting, zooming and picking.
     The methods are implemented in the mixin classes listed above.
@@ -67,6 +80,8 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
         self.hover_bg = None
 # Set up main window based on file window.ui created with QT Designer
         self.setupUi(self)
+# Put the seismogram into a "Signal" tab and add a "Table" tab
+        self.setupTabs()
 # main points to class Main (file PyRefra.py)
         self.main = main
 # files points to class Files (file refraData.py)

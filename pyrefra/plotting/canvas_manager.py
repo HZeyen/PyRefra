@@ -14,6 +14,30 @@ from matplotlib.figure import Figure
 from datetime import datetime, date
 from PyQt5 import QtWidgets
 
+# Space kept around seismogram axes, in points (1/72 inch): enough for the
+# tick labels (e.g. "-0.100"), axis labels and title, which are drawn in
+# DejaVu Sans Mono with 18 and 20 pt fonts.
+SEISMOGRAM_MARGINS = {"left": 100., "right": 25., "bottom": 60., "top": 50.}
+
+
+def fit_seismogram_margins(fig):
+    """
+    Reduce the white space around the axes of a seismogram figure to what the
+    labels need. The margins are fixed in points, so they stay the same when
+    the window size changes. Figures not drawn by seismogram() are left alone.
+    """
+    if not getattr(fig, "pyrefra_seismogram", False):
+        return
+    w_pt, h_pt = fig.get_size_inches()*72.
+    if w_pt <= 0 or h_pt <= 0:
+        return
+    m = SEISMOGRAM_MARGINS
+    left = min(m["left"]/w_pt, 0.3)
+    right = max(1.-m["right"]/w_pt, left+0.1)
+    bottom = min(m["bottom"]/h_pt, 0.3)
+    top = max(1.-m["top"]/h_pt, bottom+0.1)
+    fig.subplots_adjust(left=left, right=right, bottom=bottom, top=top)
+
 
 class newWindow(QWidget):
     """
@@ -51,6 +75,9 @@ class CanvasMixin:
         self.hover_bg = None
         self.canvas.mpl_connect("draw_event", self.hoverSaveBackground)
         self.canvas.mpl_connect("motion_notify_event", self.hoverMotion)
+        self.canvas.mpl_connect(
+            "resize_event",
+            lambda event: fit_seismogram_margins(event.canvas.figure))
         self.mplvl.addWidget(self.canvas)
         self.canvas.draw()
         self.toolbar = NavigationToolbar(self.canvas, self)
@@ -177,6 +204,7 @@ class CanvasMixin:
 # Plot picks if available
             self.picksPlot(self.figs[self.fig_plotted],
                            self.axes[self.fig_plotted])
+            self.updateTraceTable()
         self.main.function = "main"
 
     def setHelp(self, text):

@@ -93,7 +93,8 @@ class DisplayState:
     plotComponent: str = "All"
     order_number: bool = False
     x_text: str = "Offset [m]"
-    amp_plt: float = 1
+# Maximum trace amplitude on the screen, in units of the trace distance
+    amp_plt: float = 0.6
     gain: str = "tnorm"
     trace_norm: bool = True
     time_gain: Any = False

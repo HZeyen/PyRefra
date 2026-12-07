@@ -357,7 +357,11 @@ class InversionResultsWindow(QtWidgets.QWidget):
                   f"{s['n']} picks, {res.iterations} iterations")
         box = AnchoredText(legend, loc="lower right", prop=dict(size=9),
                            frameon=True)
-        box.patch.set_alpha(0.85)
+# White, slightly transparent box drawn above the model, rays, mesh and the
+# tick crosses (zorder 6)
+        box.patch.set_facecolor("white")
+        box.patch.set_alpha(0.8)
+        box.set_zorder(10)
         self.ax_final.add_artist(box)
 
 # Coverage

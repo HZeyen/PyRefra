@@ -27,6 +27,7 @@ Contains the following Class:
         tNorm, tGain, dGain, AGC, phasePlot, phaseCalc, traceMute, muteAir,
         muteBefore, muteAfter, muteTime, traceSign, changeSign, animateLine
     trace_table.TraceTableMixin: setupTabs, updateTraceTable, fillTraceTable
+    spectrum_tab.SpectrumTabMixin: setupSpectrumTab, fillSpectrum
 """
 
 import os
@@ -44,6 +45,7 @@ from .picking_display import PickDisplayMixin
 from .picking_manual import ManualPickMixin
 from .render import RenderMixin
 from .trace_processing import ProcessingMixin
+from .spectrum_tab import SpectrumTabMixin
 from .trace_table import TraceTableMixin
 from .view_state import ViewState, install_state_access
 from .zoom import ZoomMixin
@@ -64,8 +66,8 @@ Ui_MainWindow, QMainWindow = loadUiType(
 
 class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
              InteractionMixin, PickDisplayMixin, ManualPickMixin,
-             AutoPickMixin, ProcessingMixin, TraceTableMixin, QMainWindow,
-             Ui_MainWindow):
+             AutoPickMixin, ProcessingMixin, TraceTableMixin,
+             SpectrumTabMixin, QMainWindow, Ui_MainWindow):
     """
     Data window of PyRefra: plotting, zooming and picking.
     The methods are implemented in the mixin classes listed above.
@@ -190,9 +192,11 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
         self.mute_before_text = "Mute before module: left click and keep "\
             + "pressed for each partial line. Release to accept. Right click "\
             + "to finish (point is used). Data are muted before the line drawn"
-        self.spectrum_text = "Mark low-cut with left mouse, keep pressed and "\
-            + "release at high-cut. Point on negative horizontal axis means "\
-            + "that corresponding filter is not applied"
+        self.spectrum_text = "Frequency filter: drag with left mouse to "\
+            + "choose the pass band, then drag the band or its edges to "\
+            + "adjust it. Band starting left of 0 Hz: no low-cut; ending "\
+            + "right of the last frequency: no high-cut. Right click or "\
+            + "Enter: accept; Esc: cancel"
         self.fk_text = "Pull slider left of screen to desired velocity and "\
             + "release mouse to accept velocity, or simply click on slider "\
             + "if default velocity is ok."

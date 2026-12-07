@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-"Signal" / "Table" tabs of the data window.
+"Signal (time)" / "Signal (FFT)" / "Table" tabs of the data window.
 
-The seismogram canvas is put into a "Signal" tab. A "Table" tab lists, for the
-gather on the screen, one line per trace with geometry, picked and calculated
-travel times and some header information.
+The seismogram canvas is put into a "Signal (time)" tab. "Signal (FFT)" shows
+the amplitude spectra of the traces (see spectrum_tab.py). A "Table" tab lists,
+for the gather on the screen, one line per trace with geometry, picked and
+calculated travel times and some header information.
 
 Contains the following Class:
     TraceTableMixin
@@ -72,7 +73,9 @@ class TraceTableMixin:
         self.data_tabs.setFocusPolicy(QtCore.Qt.NoFocus)
         index = self.horizontalLayout.indexOf(self.mplwindow)
         self.horizontalLayout.removeWidget(self.mplwindow)
-        self.data_tabs.addTab(self.mplwindow, "Signal")
+        self.data_tabs.addTab(self.mplwindow, "Signal (time)")
+        self.fft_page = self.setupSpectrumTab()
+        self.data_tabs.addTab(self.fft_page, "Signal (FFT)")
 
         page = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(page)
@@ -86,6 +89,7 @@ class TraceTableMixin:
         self.trace_table.setSelectionBehavior(
             QtWidgets.QAbstractItemView.SelectRows)
         layout.addWidget(self.trace_table)
+        self.table_page = page
         self.data_tabs.addTab(page, "Table")
 
         self.horizontalLayout.insertWidget(index, self.data_tabs)
@@ -93,17 +97,22 @@ class TraceTableMixin:
 
     def updateTraceTable(self, *args):
         """
-        Refill the table if it is on the screen. Called when the tab changes
-        and when another gather is plotted, so calculated times appear as soon
-        as they exist (e.g. after an inversion).
+        Refill the table or the spectra if their tab is on the screen. Called
+        when the tab changes, when a display option changes and when another
+        gather is plotted, so calculated times appear as soon as they exist
+        (e.g. after an inversion).
         """
         tabs = getattr(self, "data_tabs", None)
-        if tabs is None or tabs.currentIndex() != 1:
+        if tabs is None:
             return
+        page = tabs.currentWidget()
         try:
-            self.fillTraceTable()
+            if page is self.table_page:
+                self.fillTraceTable()
+            elif page is self.fft_page:
+                self.fillSpectrum()
         except Exception as error:
-            print(f"Error filling trace table: {error}.")
+            print(f"Error filling tab: {error}.")
 
     def fillTraceTable(self):
         """Fill the table with the traces of the gather on the screen."""

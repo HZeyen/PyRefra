@@ -238,7 +238,11 @@ class TraceTableMixin:
         text = f"{title}  —  {len(actual)} traces, {npicks} picked"
         if calc_t is None:
             text += "; calculated times: none yet (run an inversion)"
-        elif res_lim is not None:
+        else:
+            source = getattr(traces, "calc_source", None)
+            if source:
+                text += f"; calculated times from {source}"
+        if calc_t is not None and res_lim is not None:
             text += ("; residual colours: red = picked later than "
                      "calculated, blue = earlier, full colour at "
                      f"±{res_lim*1000:.2f} ms (95% of all residuals)")

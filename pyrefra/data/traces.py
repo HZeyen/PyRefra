@@ -1,5 +1,6 @@
 import os
 from copy import deepcopy
+from datetime import datetime
 import numpy as np
 from PyQt5 import QtWidgets
 
@@ -435,6 +436,11 @@ class Traces():
 #   tomography algorithm based on Pygimli.
         if os.path.isfile("calc_picks.dat"):
             self.calc_picks = True
+# Origin of the calculated times, shown in the trace table: the file may come
+# from an earlier inversion in this folder
+            self.calc_source = "calc_picks.dat of {}".format(
+                datetime.fromtimestamp(os.path.getmtime("calc_picks.dat"))
+                .strftime("%Y-%m-%d %H:%M"))
             with open('calc_picks.dat', 'r') as f:
                 dummy = np.asmatrix(f.read())
                 nlines = int(np.size(dummy)/3)

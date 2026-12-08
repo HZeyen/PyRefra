@@ -9,6 +9,7 @@ import os
 from os.path import exists
 from copy import deepcopy
 from datetime import datetime, date
+from functools import partial
 import numpy as np
 from PyQt5 import QtWidgets, QtCore
 import statsmodels.api as sm
@@ -30,6 +31,7 @@ from scipy.signal import hilbert, medfilt
 from sklearn.linear_model import LinearRegression
 
 from . import constraints
+from .smooth_rays import smooth_ray_paths
 from ..plotting.refraPlot import newWindow
 from ..plotting.band_select import select_band
 from ..plotting.inversion_results import (InversionProgress,
@@ -2822,6 +2824,7 @@ class Utilities:
 
 # Show the results in their own window (three tabs: model, inversion
 # progress, data). See plotting/inversion_results.py
+        import pygimli as pg
         mesh = self.mgr.paraDomain
         cells = [np.array([[n.pos()[0], n.pos()[1]] for n in c.nodes()])
                  for c in mesh.cells()]
@@ -2842,7 +2845,11 @@ class Utilities:
             constraint_lines=list(self.constraint_lines),
             sensors=self.sens[:, :2], title=self.main.title,
             dir_start=self.main.dir_start, dir_end=self.main.dir_end,
-            show_rays=self.rays_flag, show_mesh=self.mesh_flag)
+            show_rays=self.rays_flag, show_mesh=self.mesh_flag,
+# Smooth rays for the display, calculated only if asked for in the window
+            smooth_rays_fn=partial(smooth_ray_paths, pg.Mesh(mesh),
+                                   np.array(self.endModel_all),
+                                   pg.DataContainer(self.mgr.fop.data)))
         if self.w_tomo is not None:
             self.w_tomo.close()
         self.w_tomo = InversionResultsWindow(result)

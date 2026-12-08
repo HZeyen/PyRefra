@@ -74,6 +74,9 @@ class InversionResult:
     show_rays: bool = False
     show_mesh: bool = False
     constraint_lines: list = field(default_factory=list)  # a priori lines
+# Function without argument returning ray paths traced in the smoothed final
+# model (display only, see utilities/smooth_rays.py), or None
+    smooth_rays_fn: Any = None
 
 
 def misfit_statistics(t_obs, t_calc):
@@ -297,6 +300,14 @@ class InversionResultsWindow(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout()
         self.cb_rays = QtWidgets.QCheckBox("Rays")
         self.cb_rays.setChecked(self.res.show_rays)
+        self.cb_smooth = QtWidgets.QCheckBox("smooth rays")
+        self.cb_smooth.setToolTip(
+            "Rays traced again in the final model interpolated linearly "
+            "between cell centres (fine mesh): they bend continuously "
+            "instead of at the cell edges.\nDisplay only: travel times, "
+            "coverage and inversion are those of the pyGIMLi rays.")
+        self.cb_smooth.setEnabled(self.res.smooth_rays_fn is not None)
+        self.smooth_rays = None
         self.cb_mesh = QtWidgets.QCheckBox("Mesh cells")
         self.cb_mesh.setChecked(self.res.show_mesh)
         self.cb_shade = QtWidgets.QCheckBox("Shade final model by coverage")
@@ -305,7 +316,7 @@ class InversionResultsWindow(QtWidgets.QWidget):
         self.slider.setRange(0, 200)
         self.slider.setMinimumWidth(250)
         self.cut_label = QtWidgets.QLabel()
-        for w in (self.cb_rays, self.cb_mesh, self.cb_shade):
+        for w in (self.cb_rays, self.cb_smooth, self.cb_mesh, self.cb_shade):
             row.addWidget(w)
         row.addWidget(QtWidgets.QLabel("   coverage cut-off:"))
         row.addWidget(self.slider)
@@ -316,6 +327,7 @@ class InversionResultsWindow(QtWidgets.QWidget):
         cut0 = np.quantile(finite, 0.1) if len(finite) else self.lc_min
         self.slider.setValue(self._cut_to_slider(cut0))
         self.cb_rays.toggled.connect(self.update_model_page)
+        self.cb_smooth.toggled.connect(self.update_model_page)
         self.cb_mesh.toggled.connect(self.update_model_page)
         self.cb_shade.toggled.connect(self.update_model_page)
         self.slider.valueChanged.connect(self.update_model_page)
@@ -475,6 +487,30 @@ class InversionResultsWindow(QtWidgets.QWidget):
         ve = (bb.height/abs(z1-z0))/(bb.width/abs(x1-x0))
         self.ve_text.set_text(f"Vertical exaggeration: x {ve:.2f}")
 
+    def _ray_paths(self):
+        """
+        Rays to draw: those of the inversion, or, if "smooth rays" is
+        checked, those traced in the smoothed model (calculated at the first
+        use only, which takes a few seconds).
+        """
+        if not (self.cb_smooth.isChecked() and self.cb_rays.isChecked()):
+            return self.res.rays
+        if self.smooth_rays is None:
+            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+            try:
+                self.smooth_rays = self.res.smooth_rays_fn()
+            except Exception as error:
+                print(f"Smooth rays could not be calculated: {error}")
+                self.smooth_rays = []
+            finally:
+                QtWidgets.QApplication.restoreOverrideCursor()
+        if len(self.smooth_rays) == 0:
+            self.cb_smooth.blockSignals(True)
+            self.cb_smooth.setChecked(False)
+            self.cb_smooth.blockSignals(False)
+            return self.res.rays
+        return self.smooth_rays
+
     def update_model_page(self, *args):
         res = self.res
         cut = self.cutoff()
@@ -487,6 +523,9 @@ class InversionResultsWindow(QtWidgets.QWidget):
             self.cut_label.setText("(shading off)")
         self.slider.setEnabled(self.cb_shade.isChecked())
         self.pc_final.set_facecolor(rgba)
+        self.rays_lc.set_segments(self._ray_paths())
+        self.cb_smooth.setEnabled(self.cb_rays.isChecked()
+                                  and self.res.smooth_rays_fn is not None)
         self.rays_lc.set_visible(self.cb_rays.isChecked())
         self.mesh_pc.set_visible(self.cb_mesh.isChecked())
         self.cut_line.set_ydata([cut, cut])

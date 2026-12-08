@@ -40,6 +40,24 @@ from ..plotting.inversion_results import (InversionProgress,
 from matplotlib.figure import Figure
 
 
+def _point_numbers(positions, point_dict):
+    """
+    Number (counting from 1) of the shot or receiver point nearest to every
+    position; point_dict is geom.sht_dict or geom.rec_dict. None if the
+    dictionary is empty.
+    """
+    try:
+        keys = list(point_dict.keys())
+        xs = np.array([point_dict[k]["x"] for k in keys], dtype=float)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    if len(xs) == 0:
+        return None
+    pos = np.asarray(positions, dtype=float)
+    idx = np.argmin(np.abs(pos[:, None]-xs[None, :]), axis=1)
+    return np.array([int(keys[i])+1 for i in idx])
+
+
 class Utilities:
     """
     Contains utility methods for PyRefra:
@@ -2601,7 +2619,7 @@ class Utilities:
                 self.cell_rays = np.array(self.mgr.inv.cell_rays)
                 self.ncover = np.sum(self.cell_rays, axis=0)
                 nchi = self.cell_rays.shape[0]
-                with open(os.path.join(self.p_aim, "vel&cover.txt"), "w")\
+                with open(os.path.join(self.p_aim, "vel_cover.txt"), "w")\
                         as fo:
                     fo.write("   X     Z     V     L_cum     nRay_cum   "
                              + f"{nchi} x nRay\n")
@@ -2632,7 +2650,7 @@ class Utilities:
                 self.mesh_coor[:, 1] = mesh_y
                 self.mesh_coor[:, 2] = mesh_v
                 self.endModel = self.endModel_all[self.cover > 0.]
-                with open(os.path.join(self.p_aim, "vel&cover.txt"), "w")\
+                with open(os.path.join(self.p_aim, "vel_cover.txt"), "w")\
                         as fo:
                     fo.write("   X     Z     V     ray_length_m\n")
                     for i, c in enumerate(cov_true):
@@ -2846,6 +2864,8 @@ class Utilities:
             sensors=self.sens[:, :2], title=self.main.title,
             dir_start=self.main.dir_start, dir_end=self.main.dir_end,
             show_rays=self.rays_flag, show_mesh=self.mesh_flag,
+            shot_nr=_point_numbers(self.sx, self.geom.sht_dict),
+            rec_nr=_point_numbers(self.gx, self.geom.rec_dict),
 # Smooth rays for the display, calculated only if asked for in the window
             smooth_rays_fn=partial(smooth_ray_paths, pg.Mesh(mesh),
                                    np.array(self.endModel_all),
@@ -3282,36 +3302,48 @@ class Utilities:
 # positions into dictionary rec_pos_dir with key = conscurive number of
 # stored shot and as value a list of receiver positions for each shot.
         sht_pts = list(self.traces.sht_pt_dict.keys())
-        rec_pos_dir = {}
+# Traces of every exported shot (zero offset excluded), sorted by receiver
+# number: (receiver number, receiver position, offset, file, trace)
+        shot_traces = []
         sh_pos = []
-        data = np.zeros((len(time_samples),
-                         len(self.traces.sht_pt_dict[sht_pts[0]]["file"])))
-        with open("data.txt", "w") as fo:
-            for i, key in enumerate(sht_pts):
-                if key % nd_shot != 0:
-                    continue
-                r = self.traces.sht_pt_dict[key]["receiver"][0]
+        for key in sht_pts:
+            if key % nd_shot != 0:
+                continue
+            sp = self.traces.sht_pt_dict[key]
+            items = []
+            for k, f in enumerate(sp["file"]):
+                r = sp["receiver"][k]
                 tr = self.traces.sht_rec_dict[(key, r)]
-                sh_pos.append(self.traces.shot_pos[tr])
-                rec_pos_dir[i] = []
-                f_nr = []
-                tf_nr = []
-                r_nr = []
-                for k, f in enumerate(self.traces.sht_pt_dict[key]["file"]):
-                    r = self.traces.sht_pt_dict[key]["receiver"][k]
-                    tr = self.traces.sht_rec_dict[(key, r)]
-                    if np.isclose(self.traces.offset[tr], 0.):
-                        continue
-                    f = self.traces.sht_pt_dict[key]["file"][k]
-                    t = self.traces.sht_pt_dict[key]["trace"][k]
-                    f_nr.append(f)
-                    tf_nr.append(t)
-                    r_nr.append(r)
-                    rec_pos_dir[i].append(self.traces.receiver_pos[tr])
+                if np.isclose(self.traces.offset[tr], 0.):
+                    continue
+                items.append((r, self.traces.receiver_pos[tr],
+                              abs(self.traces.offset[tr]), f,
+                              sp["trace"][k]))
+            if not items:
+                continue
+            tr = self.traces.sht_rec_dict[(key, sp["receiver"][0])]
+            sh_pos.append(self.traces.shot_pos[tr])
+            shot_traces.append(sorted(items))
+        if not shot_traces:
+            print("FWI export: no shot to export")
+            return
+# ShaVi needs the same number of receivers for every shot. If the shots have
+# different numbers of traces, keep for each shot the receivers nearest to it
+        n_rec = min(len(items) for items in shot_traces)
+        if any(len(items) != n_rec for items in shot_traces):
+            print("FWI export: the shots have different numbers of traces; "
+                  f"the {n_rec} receivers nearest to each shot are used")
+            shot_traces = [sorted(sorted(items, key=lambda it: it[2])[:n_rec])
+                           for items in shot_traces]
+        rec_pos_dir = {i: [it[1] for it in items]
+                       for i, items in enumerate(shot_traces)}
+        with open("data.txt", "w") as fo:
+            for items in shot_traces:
+                data = np.zeros((len(time_samples), n_rec))
+                for k, (_, _, _, f, t) in enumerate(items):
                     data[:, k] = self.data.st[f][t].data[time_samples]
-                index = np.argsort(np.array(r_nr))
                 for j in range(data.shape[0]):
-                    for k in index:
+                    for k in range(n_rec):
                         fo.write(f"{data[j,k]:0.4e}\n")
 
 # Write sources and receivers per source into their files in terms of

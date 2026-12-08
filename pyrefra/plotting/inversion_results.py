@@ -45,6 +45,11 @@ FADE_DECADES = 0.5
 # bottom, colour bars with their labels on the right, titles above
 MODEL_MARGINS = {"left": 62., "right": 92., "top": 52., "bottom": 46.,
                  "gap": 32., "cbar_pad": 8., "cbar_width": 14.}
+# Same for the data page; the right margin holds the legend and colour bar
+DATA_MARGINS = {"left": 70., "right": 175., "top": 50., "bottom": 46.,
+                "gap": 46., "cbar_pad": 8., "cbar_width": 14.}
+# Relative heights of the three panels of the data page
+DATA_HEIGHTS = (1.7, 1.2, 1.)
 
 
 @dataclass
@@ -77,6 +82,10 @@ class InversionResult:
 # Function without argument returning ray paths traced in the smoothed final
 # model (display only, see utilities/smooth_rays.py), or None
     smooth_rays_fn: Any = None
+# Shot and receiver point numbers (as in PyRefra, counting from 1) of every
+# pick, shown when hovering the data page; None: not known
+    shot_nr: Any = None
+    rec_nr: Any = None
 
 
 def misfit_statistics(t_obs, t_calc):
@@ -105,6 +114,15 @@ def coverage_alpha(log_cov, cutoff, fade=FADE_DECADES):
     alpha = np.clip(1.-(cutoff-log_cov)/fade, 0., 1.)
     alpha[~np.isfinite(log_cov)] = 0.
     return alpha
+
+
+def polygon_area(xy):
+    """Area of a polygon given by its (n, 2) corner coordinates."""
+    xy = np.asarray(xy, dtype=float)
+    if len(xy) < 3:
+        return 0.
+    x, y = xy[:, 0], xy[:, 1]
+    return 0.5*abs(np.dot(x, np.roll(y, -1))-np.dot(y, np.roll(x, -1)))
 
 
 def add_crosses(ax):
@@ -275,14 +293,9 @@ class InversionResultsWindow(QtWidgets.QWidget):
         diff = np.asarray(result.t_calc)-np.asarray(result.t_obs)
         self.diff = diff
         self.stats = misfit_statistics(result.t_obs, result.t_calc)
-        cov = np.asarray(result.coverage, dtype=float)
-        with np.errstate(divide="ignore"):
-            self.log_cov = np.where(cov > 0, np.log10(cov), np.nan)
-        finite = self.log_cov[np.isfinite(self.log_cov)]
-        self.lc_min = float(finite.min()) if len(finite) else 0.
-        self.lc_max = float(finite.max()) if len(finite) else 1.
-        if self.lc_max <= self.lc_min:
-            self.lc_max = self.lc_min+1.
+        self.cell_area = np.array([polygon_area(c) for c in result.cells])
+        self.density = True
+        self._set_coverage()
 
         self.model_page = _Page(self._model_controls())
         self.tabs.addTab(self.model_page, "Model")
@@ -310,28 +323,88 @@ class InversionResultsWindow(QtWidgets.QWidget):
         self.smooth_rays = None
         self.cb_mesh = QtWidgets.QCheckBox("Mesh cells")
         self.cb_mesh.setChecked(self.res.show_mesh)
-        self.cb_shade = QtWidgets.QCheckBox("Shade final model by coverage")
+        self.cb_true = QtWidgets.QCheckBox("true scale")
+        self.cb_true.setToolTip("Same scale for distance and depth (no "
+                                "vertical exaggeration)")
+        self.cb_true.setChecked(True)
+        self.cb_shade = QtWidgets.QCheckBox("Shade by coverage")
+        self.cb_shade.setToolTip("Final model faded where the coverage is "
+                                 "below the cut-off")
         self.cb_shade.setChecked(True)
+        self.cov_kind = QtWidgets.QComboBox()
+        self.cov_kind.addItems(["per m² of cell", "per cell"])
+        self.cov_kind.setToolTip(
+            "Coverage of every cell:\n"
+            "per m²: summed length of the rays in the cell divided by its "
+            "area [m/m²]; small cells near the surface are not penalized.\n"
+            "per cell: summed length of the rays in the cell [m].")
         self.slider = QtWidgets.QSlider(QtCore.Qt.Horizontal)
         self.slider.setRange(0, 200)
         self.slider.setMinimumWidth(250)
         self.cut_label = QtWidgets.QLabel()
-        for w in (self.cb_rays, self.cb_smooth, self.cb_mesh, self.cb_shade):
+        self.cov_kind.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.AdjustToContents)
+        self.cov_kind.setSizePolicy(QtWidgets.QSizePolicy.Fixed,
+                                    QtWidgets.QSizePolicy.Fixed)
+        self.slider.setMaximumWidth(400)
+        self.cut_label.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
+                                     QtWidgets.QSizePolicy.Preferred)
+        self.cut_label.setMinimumWidth(10)
+        for w in (self.cb_rays, self.cb_smooth, self.cb_mesh, self.cb_true,
+                  self.cb_shade):
             row.addWidget(w)
-        row.addWidget(QtWidgets.QLabel("   coverage cut-off:"))
+        row.addWidget(QtWidgets.QLabel("   Coverage:"))
+        row.addWidget(self.cov_kind)
+        row.addWidget(QtWidgets.QLabel(" cut-off:"))
         row.addWidget(self.slider)
-        row.addWidget(self.cut_label)
-        row.addStretch()
-# Default cut-off: 10% quantile of the (non zero) coverage
-        finite = self.log_cov[np.isfinite(self.log_cov)]
-        cut0 = np.quantile(finite, 0.1) if len(finite) else self.lc_min
-        self.slider.setValue(self._cut_to_slider(cut0))
+        row.addWidget(self.cut_label, stretch=1)
+        self._default_cut()
         self.cb_rays.toggled.connect(self.update_model_page)
         self.cb_smooth.toggled.connect(self.update_model_page)
         self.cb_mesh.toggled.connect(self.update_model_page)
         self.cb_shade.toggled.connect(self.update_model_page)
+        self.cb_true.toggled.connect(self._model_resize_draw)
+        self.cov_kind.currentIndexChanged.connect(self._change_coverage)
         self.slider.valueChanged.connect(self.update_model_page)
         return row
+
+    def _set_coverage(self):
+        """
+        log10 of the coverage of every cell: ray length per cell area
+        (self.density True) or per cell, and its range.
+        """
+        cov = np.asarray(self.res.coverage, dtype=float)
+        if self.density:
+            with np.errstate(divide="ignore", invalid="ignore"):
+                cov = np.where(self.cell_area > 0, cov/self.cell_area, 0.)
+        with np.errstate(divide="ignore"):
+            self.log_cov = np.where(cov > 0, np.log10(cov), np.nan)
+        finite = self.log_cov[np.isfinite(self.log_cov)]
+        self.lc_min = float(finite.min()) if len(finite) else 0.
+        self.lc_max = float(finite.max()) if len(finite) else 1.
+        if self.lc_max <= self.lc_min:
+            self.lc_max = self.lc_min+1.
+
+    def _cov_unit(self):
+        return "m/m²" if self.density else "m"
+
+    def _default_cut(self):
+        """Default cut-off: 10% quantile of the (non zero) coverage."""
+        finite = self.log_cov[np.isfinite(self.log_cov)]
+        cut0 = np.quantile(finite, 0.1) if len(finite) else self.lc_min
+        self.slider.blockSignals(True)
+        self.slider.setValue(self._cut_to_slider(cut0))
+        self.slider.blockSignals(False)
+
+    def _change_coverage(self, index):
+        self.density = index == 0
+        self._set_coverage()
+        self._default_cut()
+        self.draw_model_page()
+
+    def _model_resize_draw(self, *args):
+        self._model_resize()
+        self.model_page.canvas.draw_idle()
 
     def _slider_to_cut(self, value):
         return self.lc_min+(self.lc_max-self.lc_min)*value/200.
@@ -434,8 +507,9 @@ class InversionResultsWindow(QtWidgets.QWidget):
                             for _ in axs]
         for cax in self.model_caxes[:2]:
             fig.colorbar(sm, cax=cax, label="Velocity [m/s]", extend="both")
-        cb = fig.colorbar(pc_cov, cax=self.model_caxes[2],
-                          label="log10(ray length [m])")
+        label = ("log10(ray length per area [m/m²])" if self.density
+                 else "log10(ray length [m])")
+        cb = fig.colorbar(pc_cov, cax=self.model_caxes[2], label=label)
         self.cut_line = cb.ax.axhline(self.cutoff(), color="tab:blue", lw=2)
         if res.title:
             fig.suptitle(res.title, fontsize=14, fontweight="bold",
@@ -468,13 +542,45 @@ class InversionResultsWindow(QtWidgets.QWidget):
         height = (h_pt-top-m["bottom"]-2*m["gap"])/3.
         if width <= 10 or height <= 10:
             return
+        left = m["left"]
+# True scale: height/width of the panels = depth range/distance range. If
+# the panels would be too high, they are made narrower (and centred)
+        if self.cb_true.isChecked():
+            ratio = self._depth_to_distance()
+            if width*ratio <= height:
+                height = width*ratio
+            else:
+                w_new = height/ratio
+                left += (width-w_new)/2.
+                width = w_new
         for k, (ax, cax) in enumerate(zip(self.model_axes, self.model_caxes)):
             y_top = h_pt-top-k*(height+m["gap"])
-            ax.set_position([m["left"]/w_pt, (y_top-height)/h_pt,
+            ax.set_position([left/w_pt, (y_top-height)/h_pt,
                              width/w_pt, height/h_pt])
-            cax.set_position([(m["left"]+width+m["cbar_pad"])/w_pt,
+            cax.set_position([(left+width+m["cbar_pad"])/w_pt,
                               (y_top-height)/h_pt, m["cbar_width"]/w_pt,
                               height/h_pt])
+
+    def _depth_to_distance(self):
+        """Depth range / distance range of the model panels."""
+        x0, x1 = self.res.xlim
+        dz = max(0., self._top())+self.res.zmax
+        return dz/abs(x1-x0) if x1 != x0 and dz > 0 else 0.3
+
+    def model_figure_size(self, width_in=16.):
+        """
+        Figure size (inches) for saving the model page: with true scale, the
+        height follows from the width so that the panels are not reduced.
+        """
+        m = MODEL_MARGINS
+        top = m["top"] if self.res.title else m["top"]-18.
+        w_pt = width_in*72.
+        if self.cb_true.isChecked():
+            h_ax = (w_pt-m["left"]-m["right"])*self._depth_to_distance()
+            h_ax = min(max(h_ax, 72.), 4.*72.)
+        else:
+            h_ax = 3.*72.
+        return width_in, (top+m["bottom"]+2*m["gap"]+3*h_ax)/72.
 
     def _update_exaggeration(self, *args):
         """Write the vertical exaggeration of the model panels."""
@@ -517,8 +623,9 @@ class InversionResultsWindow(QtWidgets.QWidget):
         rgba = self.res.cmap(self.vnorm(np.asarray(res.final_model)))
         if self.cb_shade.isChecked():
             rgba[:, 3] = coverage_alpha(self.log_cov, cut)
+            per = "per m² of cell" if self.density else "per cell"
             self.cut_label.setText(
-                f"10^{cut:.2f} = {10**cut:.3g} m of rays per cell")
+                f"10^{cut:.2f} = {10**cut:.3g} m of rays {per}")
         else:
             self.cut_label.setText("(shading off)")
         self.slider.setEnabled(self.cb_shade.isChecked())
@@ -580,81 +687,261 @@ class InversionResultsWindow(QtWidgets.QWidget):
         res = self.res
         fig = self.data_page.fig
         fig.clear()
-        gs = fig.add_gridspec(2, 2, width_ratios=[1.4, 1], hspace=0.35,
-                              wspace=0.25)
-        ax_h = fig.add_subplot(gs[:, 0])
-        ax_m = fig.add_subplot(gs[0, 1])
-        ax_a = fig.add_subplot(gs[1, 1])
+        ax_h = fig.add_subplot(3, 1, 1)
+        ax_m = fig.add_subplot(3, 1, 2, sharex=ax_h)
+        ax_a = fig.add_subplot(3, 1, 3, sharex=ax_h)
+        self.data_axes = (ax_h, ax_m, ax_a)
+        self.data_cax = fig.add_axes([0.9, 0.4, 0.01, 0.2])
         sx = np.asarray(res.shot_x, dtype=float)
         gx = np.asarray(res.rec_x, dtype=float)
         tobs = np.asarray(res.t_obs, dtype=float)
         tcal = np.asarray(res.t_calc, dtype=float)
+        diff = self.diff
+        self._data_numbers(sx, gx)
 
 # Travel time curves: observed (dots) and calculated (lines), one colour per
-# shot
+# shot. The calculated curve starts at t = 0 at the shot position (there is
+# usually no receiver exactly there).
         shots = np.unique(sx)
         cols = _cycle_colors(len(shots))
+        self.shot_artists = {}
         for i, s in enumerate(shots):
             k = np.where(sx == s)[0]
             k = k[np.argsort(gx[k])]
-            ax_h.plot(gx[k], tobs[k], "o", ms=3.5, color=cols[i],
-                      label=f"x = {s:g} m" if len(shots) <= 15 else None)
-            ax_h.plot(gx[k], tcal[k], "-", lw=1.2, color=cols[i])
+            n = self.shot_numbers.get(float(s))
+            short = f"{n}: {s:g} m" if n is not None else f"{s:g} m"
+            label = short if len(shots) <= 40 else None
+            dots, = ax_h.plot(gx[k], tobs[k], "o", ms=3.5, color=cols[i],
+                              label=label)
+            xc = np.append(gx[k], s)
+            tc = np.append(tcal[k], 0.)
+            o = np.argsort(xc, kind="stable")
+            line, = ax_h.plot(xc[o], tc[o], "-", lw=1.2, color=cols[i])
+            star, = ax_h.plot([s], [0.], "*", ms=8, color=cols[i],
+                              mec="k", mew=0.4, clip_on=False, zorder=5)
+            self.shot_artists[s] = (dots, line, star)
         ax_h.plot([], [], "ko", ms=3.5, label="observed")
         ax_h.plot([], [], "k-", label="calculated")
-        ax_h.set_xlabel("Receiver position [m]")
+        ax_h.plot([], [], "k*", ms=8, label="shot (t = 0)")
         ax_h.set_ylabel("Travel time [ms]")
+        ax_h.set_ylim(bottom=0.)
         ax_h.set_title("Travel times per shot: observed (dots) and "
-                       "calculated (lines)")
+                       "calculated (lines).  Click a curve to highlight it",
+                       fontsize=11)
         ax_h.grid(True, color="0.85")
-        ax_h.legend(fontsize=8, ncols=2 if len(shots) > 8 else 1,
-                    title="shot")
+        many = len(shots) > 15
+        ax_h.legend(fontsize=7 if many else 8, ncols=2 if many else 1,
+                    loc="upper left", bbox_to_anchor=(1.01, 1.),
+                    borderaxespad=0., title="shot: x", handletextpad=0.3,
+                    columnspacing=0.6, handlelength=1.2)
 
-# Misfit matrix
-        diff = self.diff
+# Misfit matrix: receiver position (x) vs shot position (y)
         ext = np.quantile(np.abs(diff), 0.99) if len(diff) else 1.
         ext = ext if ext > 0 else 1.
-        try:
-            import pygimli as pg
-            sc = pg.viewer.mpl.dataview.drawVecMatrix(
-                ax_m, gx, sx, diff, squeeze=True, cMap="seismic",
-                logScale=False, cMin=-ext, cMax=ext, aspect="auto",
-                fitView=True)
-        except Exception:
-            sc = ax_m.scatter(gx, sx, c=diff, cmap="seismic", vmin=-ext,
-                              vmax=ext, marker="s", s=_marker_size(gx, sx))
-        fig.colorbar(sc, ax=ax_m, label="calc - obs [ms]", pad=0.01)
-        ax_m.set_xlabel("Receiver position [m]")
+        ug, us = np.unique(gx), np.unique(sx)
+        mat = np.full((len(us), len(ug)), np.nan)
+        mat[np.searchsorted(us, sx), np.searchsorted(ug, gx)] = diff
+        mesh = ax_m.pcolormesh(_edges(ug), _edges(us),
+                               np.ma.masked_invalid(mat), cmap="seismic",
+                               vmin=-ext, vmax=ext, shading="flat")
+        fig.colorbar(mesh, cax=self.data_cax, label="calc - obs [ms]")
         ax_m.set_ylabel("Shot position [m]")
-        ax_m.set_aspect("auto")
         s = self.stats
-        ax_m.set_title(f"Misfit, $\\chi^2$ = {res.chi2:.2f}, "
-                       f"RMS = {s['rms']:.2f} ms")
+        ax_m.set_title(f"Misfit per pick (receiver position horizontally): "
+                       f"$\\chi^2$ = {res.chi2:.2f}, RMS = {s['rms']:.2f} ms",
+                       fontsize=11)
 
 # Mean misfit per shot and per receiver
-        us, ug = np.unique(sx), np.unique(gx)
-        ax_a.plot(us, [diff[sx == v].mean() for v in us], "o-",
-                  label="per shot")
-        ax_a.plot(ug, [diff[gx == v].mean() for v in ug], "s-", ms=3,
-                  label="per receiver")
+        self.mean_shot = np.array([diff[sx == v].mean() for v in us])
+        self.mean_rec = np.array([diff[gx == v].mean() for v in ug])
+        self.n_shot = np.array([np.sum(sx == v) for v in us])
+        self.n_rec = np.array([np.sum(gx == v) for v in ug])
+        ax_a.plot(us, self.mean_shot, "o-", label="per shot")
+        ax_a.plot(ug, self.mean_rec, "s-", ms=3, label="per receiver")
         ax_a.axhline(0., color="k", lw=0.8)
         ax_a.set_xlabel("Position [m]")
         ax_a.set_ylabel("Mean calc - obs [ms]")
-        ax_a.set_title("Mean misfit per shot and per receiver")
+        ax_a.set_title("Mean misfit per shot and per receiver (hover the "
+                       "points for their numbers)", fontsize=11)
         ax_a.grid(True, color="0.85")
-        ax_a.legend(fontsize=8)
+        ax_a.legend(fontsize=8, loc="upper left", bbox_to_anchor=(1.01, 1.),
+                    borderaxespad=0.)
+        x_all = np.concatenate([gx, sx]) if len(gx) else np.array([0., 1.])
+        pad = 0.02*max(np.ptp(x_all), 1.)
+        ax_h.set_xlim(x_all.min()-pad, x_all.max()+pad)
+        for ax in (ax_h, ax_m):
+            ax.tick_params(labelbottom=False)
         if res.title:
-            fig.suptitle(res.title, fontsize=14, fontweight="bold")
+            fig.suptitle(res.title, fontsize=14, fontweight="bold",
+                         y=0.995, va="top")
+
+        self.data_ann = None
+        canvas = self.data_page.canvas
+        for cid in getattr(self, "_data_cids", []):
+            canvas.mpl_disconnect(cid)
+        self._data_cids = [
+            canvas.mpl_connect("motion_notify_event", self._data_hover),
+            canvas.mpl_connect("button_press_event", self._data_click),
+            canvas.mpl_connect("resize_event", self._layout_data)]
+        self._layout_data()
+        canvas.draw_idle()
+
+    def _layout_data(self, *args):
+        """
+        Three panels of the data page with the same width (same distance
+        axis), margins fixed in points; legends and colour bar on the right.
+        """
+        fig = self.data_page.fig
+        w_pt, h_pt = fig.get_size_inches()*72.
+        m = DATA_MARGINS
+        top = m["top"] if self.res.title else m["top"]-18.
+        width = w_pt-m["left"]-m["right"]
+        free = h_pt-top-m["bottom"]-2*m["gap"]
+        if width <= 10 or free <= 30:
+            return
+        heights = [free*r/sum(DATA_HEIGHTS) for r in DATA_HEIGHTS]
+        y_top = h_pt-top
+        for ax, h in zip(self.data_axes, heights):
+            ax.set_position([m["left"]/w_pt, (y_top-h)/h_pt, width/w_pt,
+                             h/h_pt])
+            if ax is self.data_axes[1]:
+                self.data_cax.set_position(
+                    [(m["left"]+width+m["cbar_pad"])/w_pt, (y_top-h)/h_pt,
+                     m["cbar_width"]/w_pt, h/h_pt])
+            y_top -= h+m["gap"]
+
+    def _data_numbers(self, sx, gx):
+        """Shot and receiver numbers of every position (if known)."""
+        self.shot_numbers = {}
+        self.rec_numbers = {}
+        res = self.res
+        if res.shot_nr is not None and len(res.shot_nr) == len(sx):
+            self.shot_numbers = {float(x): int(n)
+                                 for x, n in zip(sx, res.shot_nr)}
+        if res.rec_nr is not None and len(res.rec_nr) == len(gx):
+            self.rec_numbers = {float(x): int(n)
+                                for x, n in zip(gx, res.rec_nr)}
+
+    def _shot_name(self, x):
+        n = self.shot_numbers.get(float(x))
+        return f"{n} (x = {x:g} m)" if n is not None else f"x = {x:g} m"
+
+    def _rec_name(self, x):
+        n = self.rec_numbers.get(float(x))
+        return f"{n} (x = {x:g} m)" if n is not None else f"x = {x:g} m"
+
+    def _data_pick(self, event, radius=8.):
+        """
+        Object under the mouse on the data page: (text, shot position or
+        None, xy) or None.
+        """
+        ax_h, ax_m, ax_a = self.data_axes
+        ax = event.inaxes
+        if ax is None or event.x is None:
+            return None
+        res = self.res
+        sx = np.asarray(res.shot_x, dtype=float)
+        gx = np.asarray(res.rec_x, dtype=float)
+
+        def nearest(x, y):
+            pts = ax.transData.transform(np.column_stack([x, y]))
+            d = np.hypot(pts[:, 0]-event.x, pts[:, 1]-event.y)
+            if len(d) == 0:
+                return None
+            i = int(np.argmin(d))
+            return i if d[i] <= radius else None
+
+        if ax is ax_h:
+            i = nearest(gx, res.t_obs)
+            if i is None:
+                return None
+            return (f"shot {self._shot_name(sx[i])}\n"
+                    f"receiver {self._rec_name(gx[i])}\n"
+                    f"obs {res.t_obs[i]:.2f} ms, calc {res.t_calc[i]:.2f} ms",
+                    sx[i], (gx[i], res.t_obs[i]))
+        if ax is ax_m:
+            i = nearest(gx, sx)
+            if i is None:
+                return None
+            return (f"shot {self._shot_name(sx[i])}\n"
+                    f"receiver {self._rec_name(gx[i])}\n"
+                    f"calc - obs = {self.diff[i]:+.2f} ms", sx[i],
+                    (gx[i], sx[i]))
+        if ax is ax_a:
+            us, ug = np.unique(sx), np.unique(gx)
+            i = nearest(us, self.mean_shot)
+            if i is not None:
+                return (f"shot {self._shot_name(us[i])}\n"
+                        f"mean calc - obs = {self.mean_shot[i]:+.2f} ms\n"
+                        f"{self.n_shot[i]} picks", us[i],
+                        (us[i], self.mean_shot[i]))
+            i = nearest(ug, self.mean_rec)
+            if i is not None:
+                return (f"receiver {self._rec_name(ug[i])}\n"
+                        f"mean calc - obs = {self.mean_rec[i]:+.2f} ms\n"
+                        f"{self.n_rec[i]} picks", None,
+                        (ug[i], self.mean_rec[i]))
+        return None
+
+    def _data_hover(self, event):
+        hit = self._data_pick(event)
+        ann = self.data_ann
+        if hit is None:
+            if ann is not None and ann.get_visible():
+                ann.set_visible(False)
+                self.data_page.canvas.draw_idle()
+            return
+        text, _, xy = hit
+        if ann is None or ann.axes is not event.inaxes:
+            if ann is not None:
+                ann.remove()
+            ann = event.inaxes.annotate(
+                "", xy=(0, 0), xytext=(12, 12), textcoords="offset points",
+                fontsize=9, zorder=20,
+                bbox=dict(boxstyle="round", fc="lightyellow", ec="k"))
+            self.data_ann = ann
+# Box on the left of the point in the right half of the panel
+        right = event.x > event.inaxes.bbox.x0+0.5*event.inaxes.bbox.width
+        ann.set_horizontalalignment("right" if right else "left")
+        ann.xyann = (-12 if right else 12, 12)
+        ann.xy = xy
+        ann.set_text(text)
+        ann.set_visible(True)
+        self.data_page.canvas.draw_idle()
+
+    def _data_click(self, event):
+        """Click on a shot: highlight its curves; elsewhere: all normal."""
+        hit = self._data_pick(event)
+        shot = hit[1] if hit is not None else None
+        for s, artists in self.shot_artists.items():
+            alpha = 1. if shot is None or s == shot else 0.12
+            for a in artists:
+                a.set_alpha(alpha)
         self.data_page.canvas.draw_idle()
 
     def save_figures(self, prefix):
-        """Save the three pages as prefix_model.png, _progress, _data."""
-        for page, name in ((self.model_page, "model"),
-                           (self.progress_page, "progress"),
-                           (self.data_page, "data")):
+        """
+        Save the three pages as prefix_model.png, _progress, _data, with a
+        fixed size (independent of the size of the window on the screen).
+        """
+        sizes = ((self.model_page, "model", self.model_figure_size()),
+                 (self.progress_page, "progress", (13., 8.)),
+                 (self.data_page, "data", (16., 14.)))
+        for page, name, size in sizes:
+            fig = page.fig
+            old = fig.get_size_inches().copy()
+            fig.set_size_inches(*size, forward=False)
             if page is self.model_page:
                 self._model_resize()
-            page.fig.savefig(f"{prefix}_{name}.png", dpi=120)
+            elif page is self.data_page:
+                self._layout_data()
+            fig.savefig(f"{prefix}_{name}.png", dpi=120)
+            fig.set_size_inches(*old, forward=False)
+            if page is self.model_page:
+                self._model_resize()
+            elif page is self.data_page:
+                self._layout_data()
+            page.canvas.draw_idle()
 
 
 def _coverage_cmap():
@@ -670,6 +957,16 @@ def _cycle_colors(n):
     from matplotlib import colormaps
     cmap = colormaps["tab10" if n <= 10 else "tab20"]
     return [cmap(i % cmap.N) for i in range(n)]
+
+
+def _edges(values):
+    """Cell edges around sorted unique positions (midpoints between them)."""
+    v = np.asarray(values, dtype=float)
+    if len(v) == 1:
+        return np.array([v[0]-0.5, v[0]+0.5])
+    mid = 0.5*(v[1:]+v[:-1])
+    return np.concatenate([[v[0]-(mid[0]-v[0])], mid,
+                           [v[-1]+(v[-1]-mid[-1])]])
 
 
 def _marker_size(gx, sx):

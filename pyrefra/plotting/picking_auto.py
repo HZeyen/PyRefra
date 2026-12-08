@@ -504,12 +504,18 @@ class AutoPickMixin:
                 n_no_trigger += 1
                 continue
             j50 = indices[trg >= level][0]
-            j25 = indices[trg >= level*0.9][0]
+# j25: start of the rise of the ratio above 90% of the level, just before j50
+# (not the first sample of the whole trace above 90%: with a short LTA, an
+# earlier noise bump may reach it)
+            j25 = j50
+            while j25 > 0 and trg[j25-1] >= level*0.9:
+                j25 -= 1
             above = indices[trg >= level*1.1]
             j75 = above[0] if len(above) > 0 else int(np.argmax(trg))
             dminus = j25-j50
             dplus = j75-j50
-            dav = int((dminus+dplus)/2)
+# Half width of the uncertainty range (dminus <= 0 <= dplus)
+            dav = int((dplus-dminus)/2)
 # Search next maximum and go back to near zero crossing
             alim = self.v[i, j50]*0.1
             for k in range(j50, 0, -1):
@@ -520,6 +526,10 @@ class AutoPickMixin:
                     j25 = k-dav
                     j75 = k+dav
                     break
+# Keep the uncertainty limits inside the trace
+            n_last = len(self.data.time)-1
+            j25 = min(max(j25, 0), n_last)
+            j75 = min(max(j75, 0), n_last)
             t50 = self.data.time[j50]
             t25 = min(self.data.time[j25], t50-0.0005)
             t75 = max(self.data.time[j75], t50+0.0005)

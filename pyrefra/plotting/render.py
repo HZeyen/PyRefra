@@ -7,8 +7,17 @@ Contains the following functions:
     set_ticks
 """
 
+import os
 import numpy as np
 from PyQt5 import QtWidgets
+from .canvas_manager import fit_seismogram_margins
+
+# Style of the seismic traces:
+#   "colors": traces cycle through the Tableau colours, default line width
+#   "black":  thin black lines (0.5 pt), positive part filled black
+# The default may be changed with the environment variable PYREFRA_TRACE_STYLE
+TRACE_STYLE = os.environ.get("PYREFRA_TRACE_STYLE", "colors").lower()
+BLACK_WIDTH = 0.5
 
 
 def agc_calc(data, n_agc_win):
@@ -124,7 +133,8 @@ class RenderMixin:
         text_y : str, optional; default: "Time [s]"
             Text to be written on y-axis
         amp : float, optional; default: 0.667
-            Amplitude of maximum value of a trace in units of x-axis
+            Amplitude of maximum value of a trace, in units of the distance
+            between neighbouring traces (clipped at one trace distance)
         fill : bool, optional; default: False
             Fill positive part of traces
         """
@@ -151,14 +161,18 @@ class RenderMixin:
                 traces = np.array(traces, dtype=int)
             xmin = x_pos[traces].min()
             xmax = x_pos[traces].max()
-            nt = len(x_pos[traces])-1
-            dx = (xmax-xmin)/(nt-1)
+# dx is the typical distance between neighbouring traces. Amplitudes are given
+# in units of dx, so the display looks the same whatever the trace spacing
+# and whether traces are plotted by offset or by station number.
+            steps = np.diff(np.unique(x_pos[traces]))
+            steps = steps[steps > 2*self.shift]
+            dx = float(np.median(steps)) if len(steps) > 0 else 1.
             self.x_zoom_min = xmin
             self.x_zoom_max = xmax
             self.t_zoom_min = nt_min*self.data.dt+self.data.t0
             self.t_zoom_max = nt_max*self.data.dt+self.data.t0
-            xmin -= 1
-            xmax += 1
+            xmin -= dx
+            xmax += dx
             d = np.copy(data[:, nt_min:nt_max])
             dmax = np.zeros(ntrace)
             if np.std(d) > 0.:
@@ -189,20 +203,36 @@ class RenderMixin:
             for i in traces:
                 if np.isclose(dmax[i], 0.):
                     continue
-                dd = d[i, :]/dmax[i]*amp
+                dd = d[i, :]/dmax[i]*amp*dx
                 dd[dd > dx] = dx
                 dd[dd < -dx] = -dx
                 x = np.array(x_pos[i]+dd)
-                x = np.clip(x, x-2*dx, x+2*dx)
                 x = np.clip(x, xmin, xmax)
-                tab_col += 1
-                if tab_col > 9:
-                    tab_col = 0
-                ax.plot(x, time[nt_min:nt_max], c=self.tab_colors[tab_col])
-                self.line_colors.append(self.tab_colors[tab_col])
+                if TRACE_STYLE == "black":
+                    color = "black"
+                    ax.plot(x, time[nt_min:nt_max], color=color,
+                            linewidth=BLACK_WIDTH)
+                else:
+                    tab_col += 1
+                    if tab_col > 9:
+                        tab_col = 0
+                    color = self.tab_colors[tab_col]
+                    ax.plot(x, time[nt_min:nt_max], c=color)
+                self.line_colors.append(color)
                 if fill:
                     nulls = np.ones_like(t)*x_pos[i]
-                    ax.fill_betweenx(t, nulls, x, where=nulls <= x)
+                    if TRACE_STYLE == "black":
+                        ax.fill_betweenx(t, nulls, x, where=nulls <= x,
+                                         color=color, linewidth=0)
+                    else:
+                        ax.fill_betweenx(t, nulls, x, where=nulls <= x)
+# Little white space: x limits just outside the outer traces, y limits at the
+# first and last plotted samples
+            ax.set_xlim(xmin, xmax)
+            ax.set_ymargin(0.)
+            ax.autoscale_view(scalex=False)
+            ax.figure.pyrefra_seismogram = True
+            fit_seismogram_margins(ax.figure)
             ax.grid(which="major", axis="y")
             ax.tick_params(axis='both', labelsize=18)
             ax.set_xlabel(text_x, fontsize=18)

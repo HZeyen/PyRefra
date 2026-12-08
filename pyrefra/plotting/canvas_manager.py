@@ -147,14 +147,20 @@ class CanvasMixin:
         self.mplvl.addWidget(self.canvas)
         self.canvas.draw()
         self.toolbar = NavigationToolbar(self.canvas, self)
-# Tool bar row: matplotlib tool bar and the "normalize each trace" check box
+# Tool bar row: matplotlib tool bar and the "normalize each trace" check box.
+# Fixed height, so that all the free space goes to the seismogram
+        self._removeToolbarRow()
         self.toolbar_row = QtWidgets.QWidget(self)
+        self.toolbar_row.setSizePolicy(QtWidgets.QSizePolicy.Preferred,
+                                       QtWidgets.QSizePolicy.Fixed)
         row = QtWidgets.QHBoxLayout(self.toolbar_row)
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.toolbar)
-        row.addWidget(self.traceNormBox())
+        row.addWidget(self.traceControls())
         row.addStretch(1)
         self.mplvl.addWidget(self.toolbar_row)
+# Ctrl + mouse wheel on a trace changes its individual gain
+        self.canvas.mpl_connect("scroll_event", self.traceGainScroll)
 # Canvas and toolbar are added after an existing help label: move it back to
 # the bottom
         help_label = getattr(self, "help", None)
@@ -169,19 +175,49 @@ class CanvasMixin:
         if self.canvas:
             self.mplvl.removeWidget(self.canvas)
             self.canvas.close()
-        row = getattr(self, "toolbar_row", None)
-        if row is not None:
-# Keep the check box (and its state) for the next tool bar row
-            box = getattr(self, "trace_norm_box", None)
-            if box is not None:
-                box.setParent(None)
-            self.mplvl.removeWidget(row)
-            row.deleteLater()
-            self.toolbar_row = None
-            self.toolbar = None
+        if getattr(self, "toolbar_row", None) is not None:
+            self._removeToolbarRow()
         elif self.toolbar:
             self.mplvl.removeWidget(self.toolbar)
             self.toolbar.close()
+
+    def _removeToolbarRow(self):
+        """Remove the tool bar row at once (keeping the check box)."""
+        row = getattr(self, "toolbar_row", None)
+        if row is None:
+            return
+        controls = getattr(self, "trace_controls", None)
+        if controls is not None:
+            controls.setParent(None)
+        self.mplvl.removeWidget(row)
+        row.hide()
+        row.setParent(None)
+        row.deleteLater()
+        self.toolbar_row = None
+        self.toolbar = None
+
+    def traceControls(self):
+        """
+        Widget with the "normalize each trace" check box and the button
+        resetting the individual trace gains, created at the first call and
+        kept (with its state) when the seismogram canvas is replaced.
+        """
+        controls = getattr(self, "trace_controls", None)
+        if controls is None:
+            controls = QtWidgets.QWidget()
+            lay = QtWidgets.QHBoxLayout(controls)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.addWidget(self.traceNormBox())
+            reset = QtWidgets.QPushButton("reset trace gains")
+            reset.setFocusPolicy(QtCore.Qt.NoFocus)
+            reset.setToolTip(
+                "Ctrl + mouse wheel on a trace multiplies or divides its "
+                "display gain by 1.41.\nThis button sets all these gains "
+                "back to 1.")
+            reset.clicked.connect(self.resetTraceGains)
+            lay.addWidget(reset)
+            self.trace_controls = controls
+        return controls
 
     def traceNormBox(self):
         """

@@ -106,6 +106,21 @@ class RenderMixin:
         """
         return agc_calc(data, n_agc_win)
 
+    def gatherGains(self, ntrace):
+        """
+        Individual gains of the ntrace traces of the gather on the screen
+        (1 for every trace not changed with Ctrl + mouse wheel).
+        """
+        gains = np.ones(ntrace)
+        trace_gain = getattr(self, "trace_gain", None)
+        actual = getattr(self, "actual_traces", None)
+        if trace_gain is None or actual is None or len(actual) != ntrace:
+            return gains
+        for i, t in enumerate(actual):
+            if 0 <= t < len(trace_gain):
+                gains[i] = trace_gain[t]
+        return gains
+
     def seismogram(self, ax, time, x_pos, data, nt_min=0, nt_max=0,
                    traces=None, text_x="Distance [m]", text_y="Time [s]",
                    text_t="", amp=0.667, fill=False):
@@ -208,10 +223,15 @@ class RenderMixin:
                     "All traces are empty\nChose other gather",
                     QtWidgets.QMessageBox.Close)
                 return
+# Individual gain of every trace (Ctrl + mouse wheel on a trace), for the
+# gathers of the data window
+            gains = np.ones(ntrace)
+            if x_pos is getattr(self, "x", None):
+                gains = self.gatherGains(ntrace)
             for i in traces:
                 if np.isclose(dmax[i], 0.):
                     continue
-                dd = d[i, :]/dmax[i]*amp*dx
+                dd = d[i, :]/dmax[i]*amp*dx*gains[i]
                 dd[dd > dx] = dx
                 dd[dd < -dx] = -dx
                 x = np.array(x_pos[i]+dd)

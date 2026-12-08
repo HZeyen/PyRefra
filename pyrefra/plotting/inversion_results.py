@@ -73,6 +73,7 @@ class InversionResult:
     dir_end: str = ""
     show_rays: bool = False
     show_mesh: bool = False
+    constraint_lines: list = field(default_factory=list)  # a priori lines
 
 
 def misfit_statistics(t_obs, t_calc):
@@ -119,6 +120,37 @@ def add_crosses(ax):
     line, = ax.plot(xx.ravel(), zz.ravel(), "+", color="k", ms=8, mew=0.7,
                     zorder=6)
     return line
+
+
+def draw_constraint_lines(ax, lines):
+    """
+    Draw the a priori lines (see utilities/constraints.py): interfaces as
+    dashed black lines with a white halo, borehole layer boundaries as short
+    thick lines on a thin vertical line showing the hole, with its name.
+    """
+    if not lines:
+        return
+    halo = dict(color="white", lw=3.2, zorder=8, solid_capstyle="butt")
+    holes = {}
+    for line in lines:
+        xz = np.asarray(line["xz"])
+        if line["kind"] == "interface":
+            ax.plot(xz[:, 0], xz[:, 1], **halo)
+            ax.plot(xz[:, 0], xz[:, 1], color="black", lw=1.6, ls="--",
+                    zorder=9)
+        else:
+            ax.plot(xz[:, 0], xz[:, 1], **halo)
+            ax.plot(xz[:, 0], xz[:, 1], color="black", lw=2.2, zorder=9,
+                    solid_capstyle="butt")
+            h = holes.setdefault(line["name"], [line["x"], line["surface"],
+                                                line["depth"]])
+            h[2] = max(h[2], line["depth"])
+    for name, (x, z0, dmax) in holes.items():
+        ax.plot([x, x], [z0, z0-dmax], color="black", lw=0.8, ls=":",
+                zorder=9)
+        ax.text(x, z0-dmax, f" {name}", ha="left", va="top", fontsize=8,
+                zorder=9, bbox=dict(facecolor="white", alpha=0.7, lw=0,
+                                    pad=0.5))
 
 
 class InversionProgress:
@@ -376,6 +408,7 @@ class InversionResultsWindow(QtWidgets.QWidget):
 
         for ax in axs:
             add_crosses(ax)
+            draw_constraint_lines(ax, res.constraint_lines)
         if res.dir_start:
             for ax in axs:
                 ax.text(0., 1.01, res.dir_start, transform=ax.transAxes,

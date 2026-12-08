@@ -29,6 +29,7 @@ from scipy.interpolate import LinearNDInterpolator
 from scipy.signal import hilbert, medfilt
 from sklearn.linear_model import LinearRegression
 
+from . import constraints
 from ..plotting.refraPlot import newWindow
 from ..plotting.band_select import select_band
 from ..plotting.inversion_results import (InversionProgress,
@@ -198,6 +199,11 @@ class Utilities:
         self.rays_flag = False
 # If mesh_flag=True draw the cells of the inversion mesh on the final model
         self.mesh_flag = False
+# A priori information (see utilities/constraints.py): constraints file and
+# weight of the smoothing across its interfaces and borehole lines
+        self.constraints_file = ""
+        self.interface_weight = 0.05
+        self.constraint_lines = []
 # mgr contains the pygimli manager
         self.mgr = None
 # startmodel contains the starting model
@@ -2352,6 +2358,7 @@ class Utilities:
             return
         try:
             import pygimli as pg
+            import pygimli.meshtools as mt
         except ModuleNotFoundError:
             _ = QtWidgets.QMessageBox.warning(
                 None, "Warning", "PyGimli is not installed\n"
@@ -2405,6 +2412,10 @@ class Utilities:
             sx_max = self.sx.max()
             self.xax_min = min(gx_min, sx_min)
             self.xax_max = max(gx_max, sx_max)
+# Constraints file proposed by default if there is one in the data folder
+            if not self.constraints_file and os.path.exists(
+                    constraints.DEFAULT_FILE):
+                self.constraints_file = constraints.DEFAULT_FILE
 # Call dialog window for input of a number of inversion control parameters
             results, okButton = self.main.dialog(
                     ["Maximum depth (m, positive down)",
@@ -2424,13 +2435,19 @@ class Utilities:
                      "Type of color scale:",
                      self.model_colors,
                      "Plot rays on final model",
-                     "Show mesh cells on final model"],
+                     "Show mesh cells on final model",
+                     "\nAdvanced - a priori information: interfaces and\n"
+                     + " borehole layer boundaries (CSV file, see the\n"
+                     + " PyRefra documentation). Empty: none.",
+                     "Constraints file",
+                     "Smoothing across these lines (0: none, 1: normal)"],
                     ["e", "e", "e", "e", "e", "e", "e", "e", "e", "e", "l",
-                     "e", "e", "l", "b", "c", "c"],
+                     "e", "e", "l", "b", "c", "c", "l", "e", "e"],
                     [self.zmax, self.max_cell, self.smooth, self.s_fact, self.zSmooth,
                      self.maxiter, self.vmin, self.vmax, self.vmin_limit,
                      self.vmax_limit, None, self.v_scale_min, self.v_scale_max,
-                     None, self.color_number, None, int(self.mesh_flag)],
+                     None, self.color_number, None, int(self.mesh_flag),
+                     None, self.constraints_file, self.interface_weight],
                     "Inversion parameters")
 
             if not okButton:
@@ -2478,11 +2495,59 @@ class Utilities:
             else:
                 self.rays_flag = False
             self.mesh_flag = int(results[16]) > -1
+            self.constraints_file = str(results[18] or "").strip()
+            try:
+                self.interface_weight = min(max(float(results[19]), 0.), 1.)
+            except (TypeError, ValueError):
+                self.interface_weight = 0.05
+# Read the a priori information (interfaces, borehole layer boundaries)
+            self.constraint_lines = []
+            if self.constraints_file:
+                try:
+                    objs = constraints.read_constraints(self.constraints_file)
+                    self.constraint_lines, warn = constraints.constraint_lines(
+                        objs, self.sens[:, :2], self.zmax)
+                except (OSError, ValueError) as error:
+                    QtWidgets.QMessageBox.warning(
+                        None, "Constraints file",
+                        f"Constraints file not used:\n{error}",
+                        QtWidgets.QMessageBox.Close)
+                    self.main.function = "main"
+                    return
+                for w in warn:
+                    print("Constraints:", w)
+                print(f"Constraints: {len(self.constraint_lines)} lines from "
+                      f"{self.constraints_file}, smoothing weight across: "
+                      f"{self.interface_weight:g}")
 
 # Initialize PyGimli TravelTime Manager and set control parameters
             self.mgr = TravelTimeManager()
             if opt_flag:
                 self.mgr.inv.inv.setOptimizeLambda(True)
+# With a priori lines, the mesh is built here: the lines become cell edges
+# and the smoothness constraint across them is reduced
+            if self.constraint_lines:
+                self.mgr.secNodes = 3
+                plc = mt.createParaMeshPLC(
+                    self.scheme.sensors(), paraBoundary=0, boundary=0,
+                    paraMaxCellSize=self.max_cell, paraDepth=self.zmax)
+                plc = constraints.add_constraint_lines(plc,
+                                                       self.constraint_lines)
+                try:
+                    mesh = mt.createMesh(plc, smooth=[2, 10])
+                except Exception as error:
+                    QtWidgets.QMessageBox.warning(
+                        None, "Constraints file",
+                        "The mesh could not be built with these lines:\n"
+                        f"{error}",
+                        QtWidgets.QMessageBox.Close)
+                    self.main.function = "main"
+                    return
+                self.mgr.setMesh(mesh)
+                for marker in {line["marker"]
+                               for line in self.constraint_lines}:
+                    self.mgr.inv.setInterfaceConstraint(
+                        marker, self.interface_weight)
 # Progress window: iteration number and chi2 after every iteration
             progress = InversionProgress(self.maxiter)
             self.mgr.inv.setPostStep(progress.step)
@@ -2772,7 +2837,9 @@ class Utilities:
             iterations=int(self.mgr.inv.inv.iter()),
             smoothing=f"initial lambda = {self.smooth:g}, reduction factor "
             + f"per iteration = {self.s_fact:.2f}, z-weight (vertical / "
-            + f"horizontal smoothing) = {self.zSmooth:.2f}",
+            + f"horizontal smoothing) = {self.zSmooth:.2f}"
+            + self._constraints_text(),
+            constraint_lines=list(self.constraint_lines),
             sensors=self.sens[:, :2], title=self.main.title,
             dir_start=self.main.dir_start, dir_end=self.main.dir_end,
             show_rays=self.rays_flag, show_mesh=self.mesh_flag)
@@ -2820,6 +2887,17 @@ class Utilities:
         code = 0
         self.traces.calc_picks = False
         self.traces.readCalcPicks()
+
+    def _constraints_text(self):
+        """Short description of the a priori information used, or ""."""
+        if not self.constraint_lines:
+            return ""
+        n_int = sum(1 for line in self.constraint_lines
+                    if line["kind"] == "interface")
+        n_bh = len(self.constraint_lines)-n_int
+        return (f"\nA priori ({os.path.basename(self.constraints_file)}): "
+                f"{n_int} interface(s), {n_bh} borehole layer boundary(ies);"
+                f" smoothing across them x {self.interface_weight:g}")
 
     def invCol(self):
         """

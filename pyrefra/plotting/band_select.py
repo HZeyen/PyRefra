@@ -7,7 +7,31 @@ Contains the following function:
 """
 
 from matplotlib.widgets import SpanSelector
-from PyQt5 import QtCore
+from PyQt5 import QtCore, QtWidgets
+
+
+class _KeyFilter(QtCore.QObject):
+    """
+    Application-wide filter catching Enter/Return and Escape while a band is
+    chosen, whichever widget has the keyboard focus (the canvas usually has
+    not, so matplotlib would not see the keys).
+    """
+
+    def __init__(self, on_accept, on_cancel):
+        super().__init__()
+        self.on_accept = on_accept
+        self.on_cancel = on_cancel
+
+    def eventFilter(self, obj, event):
+        if event.type() == QtCore.QEvent.KeyPress:
+            key = event.key()
+            if key in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter):
+                self.on_accept()
+                return True
+            if key == QtCore.Qt.Key_Escape:
+                self.on_cancel()
+                return True
+        return False
 
 
 def select_band(ax, fmax, initial=None, wait=True):
@@ -78,25 +102,38 @@ def select_band(ax, fmax, initial=None, wait=True):
     canvas = ax.figure.canvas
 
     def finish(accept):
+        if state["done"]:
+            return
         if not accept:
             state["band"] = None
         state["done"] = True
         canvas.mpl_disconnect(cid_press)
         canvas.mpl_disconnect(cid_key)
         selector.set_active(False)
+        app = QtWidgets.QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(key_filter)
 
     def on_press(event):
         if event.button == 3 and event.inaxes is ax:
             finish(True)
 
     def on_key(event):
-        if event.key == "enter":
+        if event.key in ("enter", "return"):
             finish(True)
         elif event.key == "escape":
             finish(False)
 
     cid_press = canvas.mpl_connect("button_press_event", on_press)
     cid_key = canvas.mpl_connect("key_press_event", on_key)
+    key_filter = _KeyFilter(lambda: finish(True), lambda: finish(False))
+    app = QtWidgets.QApplication.instance()
+    if app is not None:
+        app.installEventFilter(key_filter)
+# Give the keyboard focus to the plot
+    if hasattr(canvas, "setFocusPolicy"):
+        canvas.setFocusPolicy(QtCore.Qt.StrongFocus)
+        canvas.setFocus()
     canvas.draw_idle()
     if not wait:
         return selector, state, finish

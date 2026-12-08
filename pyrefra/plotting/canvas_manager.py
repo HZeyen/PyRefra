@@ -147,7 +147,14 @@ class CanvasMixin:
         self.mplvl.addWidget(self.canvas)
         self.canvas.draw()
         self.toolbar = NavigationToolbar(self.canvas, self)
-        self.mplvl.addWidget(self.toolbar)
+# Tool bar row: matplotlib tool bar and the "normalize each trace" check box
+        self.toolbar_row = QtWidgets.QWidget(self)
+        row = QtWidgets.QHBoxLayout(self.toolbar_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.toolbar)
+        row.addWidget(self.traceNormBox())
+        row.addStretch(1)
+        self.mplvl.addWidget(self.toolbar_row)
 # Canvas and toolbar are added after an existing help label: move it back to
 # the bottom
         help_label = getattr(self, "help", None)
@@ -162,9 +169,53 @@ class CanvasMixin:
         if self.canvas:
             self.mplvl.removeWidget(self.canvas)
             self.canvas.close()
-        if self.toolbar:
+        row = getattr(self, "toolbar_row", None)
+        if row is not None:
+# Keep the check box (and its state) for the next tool bar row
+            box = getattr(self, "trace_norm_box", None)
+            if box is not None:
+                box.setParent(None)
+            self.mplvl.removeWidget(row)
+            row.deleteLater()
+            self.toolbar_row = None
+            self.toolbar = None
+        elif self.toolbar:
             self.mplvl.removeWidget(self.toolbar)
             self.toolbar.close()
+
+    def traceNormBox(self):
+        """
+        Check box "normalize each trace" of the "Signal (time)" tab, created
+        at the first call. Checked: each trace is scaled to its own maximum;
+        not checked: all traces of the gather get the same scale factor, so
+        their relative amplitudes are kept.
+        """
+        box = getattr(self, "trace_norm_box", None)
+        if box is None:
+            box = QtWidgets.QCheckBox("normalize each trace")
+            box.setFocusPolicy(QtCore.Qt.NoFocus)
+            box.setToolTip(
+                "Checked: every trace is scaled to its own maximum.\n"
+                "Not checked: the same scale factor for all traces of the "
+                "gather (relative amplitudes are kept).")
+            box.setChecked(bool(getattr(self, "trace_norm", True)))
+            box.toggled.connect(self.setTraceNorm)
+            self.trace_norm_box = box
+        return box
+
+    def setTraceNorm(self, checked):
+        """Normalize each trace (checked) or use one scale for all traces."""
+        self.trace_norm = bool(checked)
+        self.drawNew(True)
+        self.setHelp(self.main_text)
+
+    def syncTraceNorm(self):
+        """Show the actual value of trace_norm in the check box."""
+        box = getattr(self, "trace_norm_box", None)
+        if box is not None:
+            box.blockSignals(True)
+            box.setChecked(bool(self.trace_norm))
+            box.blockSignals(False)
 
     def addFig(self, name, fig):
         """

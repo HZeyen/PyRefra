@@ -193,7 +193,15 @@ class RenderMixin:
                 elif self.gain == "agc":
                     for i in traces:
                         d[i, :] = self.agcCalc(d[i, :], self.n_agc_win)
-                    dmax = np.abs(d).max(axis=0)
+# Maximum of each trace (was axis=0: maximum of each sample)
+                    dmax = np.abs(d).max(axis=1)
+# "normalize each trace" check box: if not checked, all traces on the screen
+# get the same scale factor (largest maximum of these traces)
+                if self.trace_norm:
+                    if self.gain == "dist" and not self.dg_flag:
+                        dmax = np.abs(d).max(axis=1)
+                else:
+                    dmax = np.ones(ntrace)*np.abs(dmax[traces]).max()
             if np.isclose(dmax.max(), 0.):
                 _ = QtWidgets.QMessageBox.warning(
                     None, "Warning",

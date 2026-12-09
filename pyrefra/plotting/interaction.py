@@ -7,7 +7,7 @@ Contains the following Class:
 """
 
 import numpy as np
-from PyQt5 import QtCore
+from PyQt5 import QtCore, QtWidgets
 
 
 class InteractionMixin:
@@ -36,20 +36,73 @@ class InteractionMixin:
         """Store the clean canvas after each full redraw (draw_event)."""
         self.hover_bg = event.canvas.copy_from_bbox(event.canvas.figure.bbox)
 
-    def hoverText(self, x):
-        """Text with the shot/receiver number of the trace nearest to x."""
+    def traceAt(self, x):
+        """Number of the trace (in self.traces) nearest to position x."""
         n = min(len(self.x), len(self.actual_traces))
-        if n == 0:
+        if n == 0 or x is None:
             return None
         i = int(np.argmin(np.abs(np.asarray(self.x[:n], dtype=float) - x)))
-        trace = self.actual_traces[i]
+        return self.actual_traces[i]
+
+    def hoverText(self, x):
+        """Text with the shot/receiver number of the trace nearest to x."""
+        trace = self.traceAt(x)
+        if trace is None:
+            return None
         shot = int(self.traces.shot[trace])+1
         rec = int(self.traces.receiver[trace])+1
         if self.sg_flag or self.fg_flag:
-            return f"Receiver {rec}"
-        if self.rg_flag:
-            return f"Shot {shot}"
-        return f"Shot {shot}, receiver {rec}"
+            text = f"Receiver {rec}"
+        elif self.rg_flag:
+            text = f"Shot {shot}"
+        else:
+            text = f"Shot {shot}, receiver {rec}"
+        gain = self.traceGain(trace)
+        if not np.isclose(gain, 1.):
+            text += f"\ngain x {gain:.2f}"
+        return text
+
+    def traceGain(self, trace):
+        """Individual display gain of one trace (1 if never changed)."""
+        gains = getattr(self, "trace_gain", None)
+        if gains is None or trace >= len(gains):
+            return 1.
+        return float(gains[trace])
+
+    def traceGainScroll(self, event):
+        """
+        Ctrl + mouse wheel on a trace: multiply (wheel up) or divide (wheel
+        down) the display gain of this trace by sqrt(2). Useful when the
+        traces are not normalized (all with the same scale factor).
+        """
+        mods = QtWidgets.QApplication.keyboardModifiers()
+        if not mods & QtCore.Qt.ControlModifier:
+            return
+        if self.main.function != "main" or event.inaxes is None:
+            return
+        trace = self.traceAt(event.xdata)
+        if trace is None:
+            return
+        n = len(self.traces.shot)
+        if getattr(self, "trace_gain", None) is None \
+                or len(self.trace_gain) != n:
+            self.trace_gain = np.ones(n)
+        self.trace_gain[trace] *= np.sqrt(2.)**np.sign(event.step)
+        if np.isclose(self.trace_gain[trace], 1.):
+            self.trace_gain[trace] = 1.
+        print(f"Trace {trace+1}: display gain x "
+              f"{self.trace_gain[trace]:.2f}")
+        self.drawNew(True)
+        self.setHelp(self.main_text)
+
+    def resetTraceGains(self):
+        """Set the individual display gains of all traces back to 1."""
+        if getattr(self, "trace_gain", None) is None:
+            return
+        self.trace_gain[:] = 1.
+        print("Individual trace gains reset")
+        self.drawNew(True)
+        self.setHelp(self.main_text)
 
     def hoverMotion(self, event):
         """Show a box with trace numbers near the cursor (motion_notify)."""

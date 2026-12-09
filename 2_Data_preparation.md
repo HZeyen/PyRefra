@@ -69,3 +69,32 @@ Another optional file, **PyRefra.config**, may contain two text lines used for p
 		The corresponding direction of the end of the profile is then determined automatically. So, if you enter e.g. SW for the beginning of the line, this means that the line runs in SW -> NE direction.
   
 If this file does not exist at the beginning of a run, a dialogue box is opened asking for this information. The values are then stored in a newly created file PyRefra.config which will be used automatically the next time PyRefra is started.
+
+
+## constraints.csv (optional, a priori information for the tomography)
+Known interfaces (e.g. from another method) and layer changes seen in boreholes can be given to the tomography. Each line of this file is built into the inversion mesh as a line of cell edges, and the smoothing across these edges is reduced. The inversion is then free to put a sharp velocity contrast there, but it is not forced to: if the data do not need a contrast, there will be none.
+
+If a file **constraints.csv** exists in the data folder, it is proposed in the inversion dialogue ("Constraints file", at the end). Another file name may be typed there; an empty field means no constraints. The field "Smoothing across these lines" gives the weight of the smoothing across the lines: 0 = no smoothing at all (free jump), 1 = normal smoothing, default 0.05.
+
+One point per line, with the columns
+
+	type, name, x, depth, width
+
+- **type**: `interface` or `borehole`
+- **name**: lines with the same type and name form one object (one interface, or one borehole)
+- **x**: position along the profile [m]
+- **depth**: depth below the surface at x [m], positive downwards (the surface is interpolated between the sensors, so topography is taken into account)
+- **width**: boreholes only, optional (default 4 m): horizontal length of the short line drawn at this depth
+
+The points of an interface are joined in the order of the file (polyline). Each point of a borehole gives a short horizontal line of "width" m centred on x, at the depth where the layers change in the hole. Separators may be commas, semicolons, tabulators or spaces; lines starting with # are comments, a header line is allowed. Points must be inside the model: x is moved inside the profile if necessary, points deeper than the maximum depth of the model are ignored (a message is printed). Lines may cross each other (e.g. a borehole line on an interface).
+
+Example:
+
+	# type,     name,         x,   depth, width
+	interface,  base_moraine, 0,   4.5
+	interface,  base_moraine, 60,  6
+	interface,  base_moraine, 115, 5
+	borehole,   BH1,          40,  5.2,   6
+	borehole,   BH1,          40,  12.0,  6
+
+The lines are drawn on the model plots: interfaces dashed, borehole layer boundaries as short thick lines on a dotted line showing the hole.

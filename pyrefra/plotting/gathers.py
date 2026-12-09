@@ -95,6 +95,7 @@ class GatherMixin:
             pass
         else:
             self.Change_colors.setEnabled(True)
+        self.updateTraceTable()
 
     def gatherXLimits(self, key=None):
         """
@@ -221,6 +222,7 @@ class GatherMixin:
                        self.axes[self.fig_plotted])
         if self.PlotCalculatedTimes.isChecked():
             self.plotCalcPicks()
+        self.updateTraceTable()
         self.main.function = "main"
 
     def plotReceiver(self, ax, irec):
@@ -394,6 +396,7 @@ class GatherMixin:
                        self.axes[self.fig_plotted])
         if self.PlotCalculatedTimes.isChecked():
             self.plotCalcPicks()
+        self.updateTraceTable()
         self.main.function = "main"
 
     def plotDistance(self, ax, dist):
@@ -557,6 +560,7 @@ class GatherMixin:
                        self.axes[self.fig_plotted])
         if self.PlotCalculatedTimes.isChecked():
             self.plotCalcPicks()
+        self.updateTraceTable()
         self.main.function = "main"
 
     def plotShot(self, ax, sh0):
@@ -599,7 +603,14 @@ class GatherMixin:
         if self.order_number:
             x_text = "Receiver number"
         else:
-            x_text = "Offset [m]"
+# The x-axis of a shot gather is the offset (receiver - shot position), not
+# the position along the line: say so, with the position of the shot
+            try:
+                xs = float(self.geom.sht_dict[sh]["x"])
+                x_text = f"Offset = receiver x - shot x [m]  (shot at x = "\
+                    + f"{xs:g} m)"
+            except (KeyError, TypeError, ValueError, AttributeError):
+                x_text = "Offset [m]"
         for i, nt in enumerate(self.traces.sht_pt_dict[sh]["trace"]):
             j += 1
             ifile = self.traces.sht_pt_dict[sh]["file"][i]
@@ -763,6 +774,7 @@ class GatherMixin:
                        self.axes[self.fig_plotted])
         if self.PlotCalculatedTimes.isChecked():
             self.plotCalcPicks()
+        self.updateTraceTable()
         self.main.function = "main"
 
     def plotFile(self, ax, isht):

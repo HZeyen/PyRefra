@@ -7,8 +7,17 @@ Contains the following functions:
     set_ticks
 """
 
+import os
 import numpy as np
 from PyQt5 import QtWidgets
+from .canvas_manager import fit_seismogram_margins
+
+# Style of the seismic traces:
+#   "colors": traces cycle through the Tableau colours, default line width
+#   "black":  thin black lines (0.5 pt), positive part filled black
+# The default may be changed with the environment variable PYREFRA_TRACE_STYLE
+TRACE_STYLE = os.environ.get("PYREFRA_TRACE_STYLE", "colors").lower()
+BLACK_WIDTH = 0.5
 
 
 def agc_calc(data, n_agc_win):
@@ -97,6 +106,21 @@ class RenderMixin:
         """
         return agc_calc(data, n_agc_win)
 
+    def gatherGains(self, ntrace):
+        """
+        Individual gains of the ntrace traces of the gather on the screen
+        (1 for every trace not changed with Ctrl + mouse wheel).
+        """
+        gains = np.ones(ntrace)
+        trace_gain = getattr(self, "trace_gain", None)
+        actual = getattr(self, "actual_traces", None)
+        if trace_gain is None or actual is None or len(actual) != ntrace:
+            return gains
+        for i, t in enumerate(actual):
+            if 0 <= t < len(trace_gain):
+                gains[i] = trace_gain[t]
+        return gains
+
     def seismogram(self, ax, time, x_pos, data, nt_min=0, nt_max=0,
                    traces=None, text_x="Distance [m]", text_y="Time [s]",
                    text_t="", amp=0.667, fill=False):
@@ -124,7 +148,8 @@ class RenderMixin:
         text_y : str, optional; default: "Time [s]"
             Text to be written on y-axis
         amp : float, optional; default: 0.667
-            Amplitude of maximum value of a trace in units of x-axis
+            Amplitude of maximum value of a trace, in units of the distance
+            between neighbouring traces (clipped at one trace distance)
         fill : bool, optional; default: False
             Fill positive part of traces
         """
@@ -151,14 +176,18 @@ class RenderMixin:
                 traces = np.array(traces, dtype=int)
             xmin = x_pos[traces].min()
             xmax = x_pos[traces].max()
-            nt = len(x_pos[traces])-1
-            dx = (xmax-xmin)/(nt-1)
+# dx is the typical distance between neighbouring traces. Amplitudes are given
+# in units of dx, so the display looks the same whatever the trace spacing
+# and whether traces are plotted by offset or by station number.
+            steps = np.diff(np.unique(x_pos[traces]))
+            steps = steps[steps > 2*self.shift]
+            dx = float(np.median(steps)) if len(steps) > 0 else 1.
             self.x_zoom_min = xmin
             self.x_zoom_max = xmax
             self.t_zoom_min = nt_min*self.data.dt+self.data.t0
             self.t_zoom_max = nt_max*self.data.dt+self.data.t0
-            xmin -= 1
-            xmax += 1
+            xmin -= dx
+            xmax += dx
             d = np.copy(data[:, nt_min:nt_max])
             dmax = np.zeros(ntrace)
             if np.std(d) > 0.:
@@ -179,30 +208,59 @@ class RenderMixin:
                 elif self.gain == "agc":
                     for i in traces:
                         d[i, :] = self.agcCalc(d[i, :], self.n_agc_win)
-                    dmax = np.abs(d).max(axis=0)
+# Maximum of each trace (was axis=0: maximum of each sample)
+                    dmax = np.abs(d).max(axis=1)
+# "normalize each trace" check box: if not checked, all traces on the screen
+# get the same scale factor (largest maximum of these traces)
+                if self.trace_norm:
+                    if self.gain == "dist" and not self.dg_flag:
+                        dmax = np.abs(d).max(axis=1)
+                else:
+                    dmax = np.ones(ntrace)*np.abs(dmax[traces]).max()
             if np.isclose(dmax.max(), 0.):
                 _ = QtWidgets.QMessageBox.warning(
                     None, "Warning",
                     "All traces are empty\nChose other gather",
                     QtWidgets.QMessageBox.Close)
                 return
+# Individual gain of every trace (Ctrl + mouse wheel on a trace), for the
+# gathers of the data window
+            gains = np.ones(ntrace)
+            if x_pos is getattr(self, "x", None):
+                gains = self.gatherGains(ntrace)
             for i in traces:
                 if np.isclose(dmax[i], 0.):
                     continue
-                dd = d[i, :]/dmax[i]*amp
+                dd = d[i, :]/dmax[i]*amp*dx*gains[i]
                 dd[dd > dx] = dx
                 dd[dd < -dx] = -dx
                 x = np.array(x_pos[i]+dd)
-                x = np.clip(x, x-2*dx, x+2*dx)
                 x = np.clip(x, xmin, xmax)
-                tab_col += 1
-                if tab_col > 9:
-                    tab_col = 0
-                ax.plot(x, time[nt_min:nt_max], c=self.tab_colors[tab_col])
-                self.line_colors.append(self.tab_colors[tab_col])
+                if TRACE_STYLE == "black":
+                    color = "black"
+                    ax.plot(x, time[nt_min:nt_max], color=color,
+                            linewidth=BLACK_WIDTH)
+                else:
+                    tab_col += 1
+                    if tab_col > 9:
+                        tab_col = 0
+                    color = self.tab_colors[tab_col]
+                    ax.plot(x, time[nt_min:nt_max], c=color)
+                self.line_colors.append(color)
                 if fill:
                     nulls = np.ones_like(t)*x_pos[i]
-                    ax.fill_betweenx(t, nulls, x, where=nulls <= x)
+                    if TRACE_STYLE == "black":
+                        ax.fill_betweenx(t, nulls, x, where=nulls <= x,
+                                         color=color, linewidth=0)
+                    else:
+                        ax.fill_betweenx(t, nulls, x, where=nulls <= x)
+# Little white space: x limits just outside the outer traces, y limits at the
+# first and last plotted samples
+            ax.set_xlim(xmin, xmax)
+            ax.set_ymargin(0.)
+            ax.autoscale_view(scalex=False)
+            ax.figure.pyrefra_seismogram = True
+            fit_seismogram_margins(ax.figure)
             ax.grid(which="major", axis="y")
             ax.tick_params(axis='both', labelsize=18)
             ax.set_xlabel(text_x, fontsize=18)

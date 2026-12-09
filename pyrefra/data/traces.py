@@ -1,5 +1,6 @@
 import os
 from copy import deepcopy
+from datetime import datetime
 import numpy as np
 from PyQt5 import QtWidgets
 
@@ -271,6 +272,7 @@ class Traces():
 
         """
         self.external_picks = False
+        n_ignored = 0
         try:
             with open('picks.dat', 'r') as f:
                 self.ishs = []
@@ -287,6 +289,11 @@ class Traces():
 # points
                         if (isht, irec) in self.sht_rec_dict:
                             itr = self.sht_rec_dict[(isht, irec)]
+# Only one pick per trace: further picks of the same trace (files written by
+# older versions) are ignored
+                            if self.npick[itr] > 0:
+                                n_ignored += 1
+                                continue
                             self.npick[itr] += 1
                             self.pick_times[itr].append(float(numbers[2]))
                             self.pick_times_min[itr].append(float(numbers[3]))
@@ -305,12 +312,35 @@ class Traces():
                         break
         except:
             print("\nNo pick file found")
+        if n_ignored > 0:
+            print(f"\n{n_ignored} additional picks in picks.dat ignored "
+                  + "(only the first pick of each trace is used)")
 
     def add_pick(self):
         """
         Not yet used
         """
         pass
+
+    def set_pick(self, trace, t, t_min=None, t_max=None):
+        """
+        Set the pick of a trace. Only one pick per trace is kept: an existing
+        pick is replaced.
+
+        Parameters
+        ----------
+        trace : int
+            Number of the trace in the list of all traces
+        t : float
+            Picked time [s]
+        t_min, t_max : float, optional
+            Uncertainty limits [s]. If None, they are set equal to t and
+            should be defined later (e.g. second click in manual picking).
+        """
+        self.npick[trace] = 1
+        self.pick_times[trace] = [t]
+        self.pick_times_min[trace] = [t if t_min is None else t_min]
+        self.pick_times_max[trace] = [t if t_max is None else t_max]
 
     def storePicks(self):
         """
@@ -406,6 +436,11 @@ class Traces():
 #   tomography algorithm based on Pygimli.
         if os.path.isfile("calc_picks.dat"):
             self.calc_picks = True
+# Origin of the calculated times, shown in the trace table: the file may come
+# from an earlier inversion in this folder
+            self.calc_source = "calc_picks.dat of {}".format(
+                datetime.fromtimestamp(os.path.getmtime("calc_picks.dat"))
+                .strftime("%Y-%m-%d %H:%M"))
             with open('calc_picks.dat', 'r') as f:
                 dummy = np.asmatrix(f.read())
                 nlines = int(np.size(dummy)/3)

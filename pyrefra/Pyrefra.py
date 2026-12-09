@@ -66,6 +66,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QSlider, QLabel, QRadioButton, QButtonGroup)
 from PyQt5.QtGui import QWindow
 import numpy as np
+import sys
 from .data.files import Files
 from .data.data import Data
 from .data.geometry import Geometry
@@ -96,6 +97,22 @@ from .plotting.quit_dialog import QuitDialog, save_options, save_selected
 
 # if SYS_PATH not in sys.path:
 #     sys.path.append(SYS_PATH)
+
+# After "application finished", the process ends at the latest after this
+# delay (milliseconds), even if an interactive loop still runs
+EXIT_GRACE_MS = 3000
+
+
+def hard_exit(code=0):
+    """End the process now (output flushed): last resort after quitting."""
+    print("PyRefra: forced end of the process (an action was still waiting "
+          "for the mouse)")
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:
+            pass
+    os._exit(code)
 
 
 class Main(QtWidgets.QWidget):
@@ -677,8 +694,27 @@ class Main(QtWidgets.QWidget):
                 pass
             self.window.close()
             QtWidgets.QApplication.quit()
+            self.stop_interactive_loops()
+# Safety net: an interactive loop of PyRefra that is still running keeps the
+# process (and the terminal, e.g. Git Bash) blocked after "application
+# finished". Its processEvents() still runs timers: end the process if it is
+# still alive after a few seconds (picks and files are already saved).
+            QtCore.QTimer.singleShot(EXIT_GRACE_MS, hard_exit)
             return True
         return False
+
+    def stop_interactive_loops(self):
+        """
+        End the waiting loops of the interactive actions (picking, moving
+        picks, rectangle, line, click waits: "while self.end is False:
+        processEvents()"), which would otherwise keep running after the
+        application has been closed.
+        """
+        for obj, flags in ((self.window, ("end", "released", "clicked")),
+                           (self.utilities, ("end",))):
+            for flag in flags:
+                setattr(obj, flag, True)
+        self.function = "main"
 
 
 class Dialog(QtWidgets.QWidget):

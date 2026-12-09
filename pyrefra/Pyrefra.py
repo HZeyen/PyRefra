@@ -240,6 +240,10 @@ class Main(QtWidgets.QWidget):
             act = self.window.timeTermMenu.addAction(
                 f"{name} (not implemented yet)")
             act.setEnabled(False)
+# Tomography (and its checkerboard test) is an interpretation too
+        self.window.interpretMenu.addSeparator()
+        self.window.interpretMenu.addAction(self.window.Tomography)
+        self.window.interpretMenu.addAction(self.window.Checker)
 # Actions for menu Filter
         self.window.FrequencyFilter.triggered.connect(self.utilities.filterAll)
         self.window.FiltTrace.triggered.connect(self.utilities.filterTrace)

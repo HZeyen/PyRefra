@@ -42,6 +42,8 @@ DRAW_COLOR = "black"
 REFUSED_COLOR = "#c0392b"
 # Distance (pixels) from a shot star within which its rays are shown
 HOVER_PIXELS = 10
+# Smallest and largest share of the height for the true-scale section
+SECTION_SHARE = (0.3, 0.7)
 # Colour scale of the layer velocities (shots use viridis)
 VELOCITY_CMAP = "YlOrBr"
 
@@ -192,6 +194,7 @@ class InterceptTimesWindow(QtWidgets.QWidget):
                                    width_ratios=(1, 0.02), hspace=0.1,
                                    wspace=0.02, left=0.09, right=0.92,
                                    top=0.95, bottom=0.08)
+        self.gs = gs
         self.ax_data = self.fig.add_subplot(gs[0, 0])
         self.ax_model = self.fig.add_subplot(gs[1, 0], sharex=self.ax_data)
         self.cax = self.fig.add_subplot(gs[1, 1])
@@ -239,6 +242,9 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         self.canvas.mpl_connect("button_press_event", self.on_press)
         self.canvas.mpl_connect("motion_notify_event", self.on_move)
         self.canvas.mpl_connect("key_press_event", self.on_key)
+        # true-scale section: its height depends on the window shape
+        self.canvas.mpl_connect("resize_event",
+                                lambda _: self.shots and self.redraw())
 
 # Shots and branches ----------------------------------------------------------
 
@@ -554,7 +560,7 @@ class InterceptTimesWindow(QtWidgets.QWidget):
             return
         x_min, x_max = self.profile_extent()
         if not branches:
-            ax.set_ylim(10., 0.)
+            self.fit_section(1.)
             ax.set_title("Section", fontsize="medium")
             ax.text(0.5, 0.5, "Validated hodochrones build the section here",
                     transform=ax.transAxes, ha="center", va="center",
@@ -565,9 +571,9 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         sec = build_section(branches, x_min, x_max)
         self.section = sec
         vels = [v["velocity"] for v in sec.velocities]
-        zmax = max(max((z.max() for z in sec.interfaces), default=0.) * 1.5,
-                   1.)
-        norm = Normalize(min(vels), max(vels) if max(vels) > min(vels)
+        zmax = self.fit_section(max(
+            max((z.max() for z in sec.interfaces), default=0.) * 1.15, 1.))
+        norm =Normalize(min(vels), max(vels) if max(vels) > min(vels)
                          else min(vels) + 1)
         # without the palest colours, invisible on white
         cmap = ListedColormap(colormaps[VELOCITY_CMAP](
@@ -611,7 +617,6 @@ class InterceptTimesWindow(QtWidgets.QWidget):
                             bbox={"boxstyle": "round,pad=0.1", "fc": "white",
                                   "ec": "none", "alpha": 0.75})
         self.draw_surface(ax)
-        ax.set_ylim(zmax, 0)
         ax.set_title("Section: true velocities in the layers, apparent ones "
                      "at the shots (arrows). Hover a shot: its rays",
                      fontsize="medium")
@@ -619,6 +624,32 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         sm = ScalarMappable(norm, cmap)
         sm.set_array([])
         self.fig.colorbar(sm, cax=self.cax, label="velocity (m/s)")
+
+    def fit_section(self, zmax):
+        """
+        True scale (no vertical exaggeration) for the section, which keeps
+        the distance axis of the picks: its share of the height is set to
+        what the depth zmax needs (between SECTION_SHARE limits), and its
+        depth axis goes down to fill it. Returns the depth of the bottom.
+        """
+        ax = self.ax_model
+        x0, x1 = ax.get_xlim()
+        width_m = abs(x1 - x0) or 1.
+        self.gs.set_height_ratios((1, 1))
+        bottoms, tops, lefts, rights = self.gs.get_grid_positions(self.fig)
+        fig_w, fig_h = self.fig.get_size_inches()
+        width_in = (rights[0] - lefts[0]) * fig_w
+        total_in = float(np.sum(tops - bottoms)) * fig_h
+        need_in = width_in * zmax / width_m
+        model_in = float(np.clip(need_in, SECTION_SHARE[0] * total_in,
+                                 SECTION_SHARE[1] * total_in))
+        self.gs.set_height_ratios((total_in - model_in, model_in))
+        for a in (self.ax_data, self.ax_model, self.cax):
+            a.set_position(a.get_subplotspec().get_position(self.fig))
+        z_bottom = max(zmax, width_m * model_in / width_in)
+        ax.set_ylim(z_bottom, 0.)
+        ax.set_aspect("equal", adjustable="box", anchor="N")
+        return z_bottom
 
     def hovered_shot(self, event):
         """Shot whose star (picks or section) is under the mouse."""
@@ -649,12 +680,37 @@ class InterceptTimesWindow(QtWidgets.QWidget):
             for xr in p["rec_x"][use]:
                 layer = int(b.segment_at(np.array([xr]))[0])
                 ray = ray_path(self.section, b.x_shot, xr, layer)
-                if ray is not None:
-                    # direct waves run along the surface: above the markers
-                    self.ray_artists += self.ax_model.plot(
-                        *ray, color=self.colors[shot],
-                        lw=2.5 if layer == 0 else 0.8, alpha=0.9,
-                        zorder=11 if layer == 0 else 5, clip_on=False)
+                if ray is None:
+                    continue
+                color = self.colors[shot]
+                # direct waves run along the surface: above the markers
+                self.ray_artists += self.ax_model.plot(
+                    *ray, color=color, lw=2.5 if layer == 0 else 0.8,
+                    alpha=0.9, zorder=11 if layer == 0 else 5, clip_on=False)
+                # arrows: down leg, along the refractor, up leg
+                x, z = ray
+                n = len(x)
+                parts = [(0, n - 1)] if layer == 0 else \
+                    [(0, layer), (layer, n - 1 - layer), (n - 1 - layer, n - 1)]
+                for i0, i1 in parts:
+                    self.ray_artists.append(self._arrow(
+                        x[i0:i1 + 1], z[i0:i1 + 1], color,
+                        12 if layer == 0 else 6))
+
+    def _arrow(self, x, z, color, zorder):
+        """Small arrow head halfway along the path (x, z)."""
+        step = np.hypot(np.diff(x), np.diff(z))
+        dist = np.r_[0., np.cumsum(step)]
+        half = 0.5 * dist[-1]
+        tip = (np.interp(half, dist, x), np.interp(half, dist, z))
+        back = max(half - 0.02 * dist[-1], 0.)
+        tail = (np.interp(back, dist, x), np.interp(back, dist, z))
+        return self.ax_model.annotate(
+            "", xy=tip, xytext=tail,
+            arrowprops={"arrowstyle": "-|>,head_length=0.35,head_width=0.15",
+                        "color": color, "lw": 0.5, "shrinkA": 0,
+                        "shrinkB": 0},
+            zorder=zorder, annotation_clip=False)
 
 # Texts -----------------------------------------------------------------------
 

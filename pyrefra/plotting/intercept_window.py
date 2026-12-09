@@ -45,6 +45,8 @@ HOVER_PIXELS = 10
 # Smallest and largest share of the height for the true-scale section
 SECTION_SHARE = (0.3, 0.7)
 SECTION_TITLE = "Ground Velocity Section"
+# Position of the velocity label along its segment (from its start)
+LABEL_AT = 0.3
 # Colour scale of the layer velocities (shots use viridis)
 VELOCITY_CMAP = "YlOrBr"
 
@@ -501,13 +503,17 @@ class InterceptTimesWindow(QtWidgets.QWidget):
                             [pts[-1, 1], b.predict(np.array([end]))[0]],
                             ":", color=color, lw=lw * 0.75, zorder=5)
         if labels:
+            # near the start of each segment (forward and reverse labels
+            # then do not meet in the middle), above for +x, below for -x
             for k, lay in enumerate(b.model()):
-                xm = 0.5 * (pts[k, 0] + pts[k + 1, 0])
-                tm = 0.5 * (pts[k, 1] + pts[k + 1, 1])
+                xm = pts[k, 0] + LABEL_AT * (pts[k + 1, 0] - pts[k, 0])
+                tm = pts[k, 1] + LABEL_AT * (pts[k + 1, 1] - pts[k, 1])
+                up = b.direction > 0
                 arts.append(ax.annotate(
                     f"L{k+1}: {lay['velocity']:.0f} m/s", (xm, tm),
-                    xytext=(0, 6), textcoords="offset points",
-                    ha="center", fontsize="small", color="k",
+                    xytext=(0, 7 if up else -7), textcoords="offset points",
+                    ha="center", va="bottom" if up else "top",
+                    fontsize="small", color="k",
                     bbox={"boxstyle": "round,pad=0.15", "fc": "white",
                           "ec": color, "alpha": 0.8}, zorder=7))
         return arts

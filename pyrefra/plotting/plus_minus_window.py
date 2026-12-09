@@ -1,18 +1,27 @@
 """
 Window of menu Interpret > Time terms > Plus-Minus (two layers).
 
-One reciprocal pair at a time: shot A shooting towards +x, shot B further
-right shooting towards -x (usually the end shots or offset shots). Both need
-a two-segment hodochrone (direct wave, refraction), drawn as in the
-intercept-time window, or taken from it if already drawn there.
+Shots of one interpretation (dialog Choose shots...):
+    A    end shot shooting towards +x (mandatory)
+    B    end shot further right shooting towards -x (mandatory)
+    A'   offset shot left of A (optional): refracted times near A
+    B'   offset shot right of B (optional): refracted times near B
+    C    centre shot (optional): only to check V1
+
+A and B need a two-segment hodochrone (direct wave, refraction), drawn as in
+the intercept-time window, or taken from it if already drawn there.
+
+With "Complete missing refracted times", a missing refracted time of A (B)
+is the time of A' (B') shifted by delta (phantoming), where A' (B') is
+refracted; else the refracted line of A (B) extended, as in Sardine.
 
 Panels: picks with the hodochrones; plus and minus terms against position
 (the minus-term fit gives V2); Ground Velocity Section with the refractor
 below every geophone.
 
 Mouse in the section:
-    hover a shot        its rays, and the part of the refractor its measured
-                        refracted arrivals really come from (thick)
+    hover a shot        its rays, and the part of the refractor its refracted
+                        arrivals really come from (thick)
     hover a geophone    the plus-minus triangle: rays from A and from B to
                         the geophone, with the values of the terms
 """
@@ -29,48 +38,81 @@ from matplotlib.patches import Polygon
 from PyQt5 import QtGui, QtWidgets
 
 from ..utilities.intercept_times import directions, ray_path
-from ..utilities.plus_minus import plus_minus, report
+from ..utilities.plus_minus import crossover_distance, plus_minus, report
 from .intercept_window import (HOVER_PIXELS, SECTION_TITLE, VELOCITY_CMAP,
                                InterceptTimesWindow)
 
-# Plus terms, minus terms (as the curves of the inversion results)
-# Shots by role: forward A (blue), reverse B (red), visible on the pale
-# first layer and on the dark second one
-ROLE_COLORS = {"A": "#1f4e9c", "B": "#c0392b"}
-ROLE_NAMES = {"A": "forward", "B": "reverse"}
+# Shots by role: forward (blue), reverse (red), their offset shots lighter,
+# centre grey; visible on the pale first layer and on the dark second one
+ROLES = ("A", "A'", "B", "B'", "C")
+ROLE_COLORS = {"A": "#1f4e9c", "A'": "#6fa0dc", "B": "#c0392b",
+               "B'": "#e88a7e", "C": "#666666"}
+ROLE_NAMES = {"A": "forward end shot", "A'": "forward offset shot",
+              "B": "reverse end shot", "B'": "reverse offset shot",
+              "C": "centre shot (V1 check)"}
+OPTIONAL = ("A'", "B'", "C")
 # Plus terms, minus terms: neither blue nor red (the shots)
 TERM_COLORS = ("#222222", "#7d3c98")
+TERM_MARKERS = ("o", "s")
+# Fill of the markers by the source of the refracted times
+SOURCE_FILL = {"measured": "full", "phantom": "left", "line": "none"}
+SOURCE_NAMES = {"measured": "measured", "phantom": "phantom (offset shot)",
+                "line": "straight line"}
 TRIANGLE_COLOR = "#555555"
 
 
-class PairDialog(QtWidgets.QDialog):
-    """Choice of the reciprocal pair: shot A (towards +x), shot B (-x)."""
+def marker_style(color, source, marker="o", ms=4.5):
+    """Marker keywords: filled (measured), half (phantom), hollow (line)."""
+    return {"marker": marker, "ms": ms, "ls": "none", "color": color,
+            "mec": color, "fillstyle": SOURCE_FILL.get(source, "none"),
+            "markerfacecoloralt": "white", "mfc": color
+            if source != "line" else "white"}
 
-    def __init__(self, picks, tol, pair=None, parent=None):
+
+class PairDialog(QtWidgets.QDialog):
+    """Choice of the shots: A, B (mandatory), A', B', C (optional)."""
+
+    def __init__(self, picks, tol, chosen=None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Plus-Minus: reciprocal pair")
+        self.setWindowTitle("Plus-Minus: shots")
         self.picks = picks
         order = sorted(picks, key=lambda n: (picks[n]["x"], n))
         form = QtWidgets.QFormLayout(self)
         form.addRow(QtWidgets.QLabel(
-            "Usually the end shots, or offset shots beyond the ends."))
-        self.box_a = QtWidgets.QComboBox()
-        self.box_b = QtWidgets.QComboBox()
-        for ns in order:
-            p = picks[ns]
-            text = f"Shot {ns+1}   (x = {p['x']:.2f} m)"
-            dirs = directions(p["rec_x"], p["x"], tol)
-            if 1 in dirs:
-                self.box_a.addItem(text, ns)
-            if -1 in dirs:
-                self.box_b.addItem(text, ns)
-        a, b = pair if pair else (self.box_a.itemData(0),
-                                  self.box_b.itemData(self.box_b.count() - 1))
-        self.box_a.setCurrentIndex(max(self.box_a.findData(a), 0))
-        self.box_b.setCurrentIndex(max(self.box_b.findData(b), 0))
-        form.addRow("Shot A, towards +x (right):", self.box_a)
-        form.addRow("Shot B, towards -x (left):", self.box_b)
+            "A and B: end shots, near the first and last geophones.\n"
+            "A', B' (optional): offset shots beyond the ends, for the "
+            "refracted times\nnear A and B. C (optional): centre shot, "
+            "only to check V1."))
+        dirs = {ns: directions(picks[ns]["rec_x"], picks[ns]["x"], tol)
+                for ns in order}
+        self.boxes = {}
+        for role in ROLES:
+            box = QtWidgets.QComboBox()
+            if role in OPTIONAL:
+                box.addItem("none", None)
+            for ns in order:
+                ok = role == "C" or \
+                    (1 if role.startswith("A") else -1) in dirs[ns]
+                if ok:
+                    box.addItem(f"Shot {ns+1}   (x = {picks[ns]['x']:.2f} m)",
+                                ns)
+            self.boxes[role] = box
+        chosen = chosen or self.defaults(order, dirs, tol)
+        for role, box in self.boxes.items():
+            idx = box.findData(chosen.get(role))
+            box.setCurrentIndex(idx if idx >= 0 else 0)
+        labels = {"A": "A, towards +x (right):",
+                  "A'": "A', offset, left of A:",
+                  "B": "B, towards -x (left):",
+                  "B'": "B', offset, right of B:",
+                  "C": "C, centre (V1 check):"}
+        for role in ROLES:
+            lab = QtWidgets.QLabel(labels[role])
+            lab.setStyleSheet(f"color: {ROLE_COLORS[role]}; "
+                              "font-weight: bold;")
+            form.addRow(lab, self.boxes[role])
         self.warning = QtWidgets.QLabel()
+        self.warning.setStyleSheet("color: #c0392b;")
         form.addRow(self.warning)
         box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok
                                          | QtWidgets.QDialogButtonBox.Cancel)
@@ -78,19 +120,57 @@ class PairDialog(QtWidgets.QDialog):
         box.rejected.connect(self.reject)
         self.ok_button = box.button(QtWidgets.QDialogButtonBox.Ok)
         form.addRow(box)
-        self.box_a.currentIndexChanged.connect(self._check)
-        self.box_b.currentIndexChanged.connect(self._check)
+        for b in self.boxes.values():
+            b.currentIndexChanged.connect(self._check)
         self._check()
 
+    def defaults(self, order, dirs, tol):
+        """A, B: shots nearest the first and last geophones; A', B': the
+        outermost shots beyond them; C: the shot nearest the middle."""
+        p = self.picks
+        geo = np.concatenate([p[n]["rec_x"] for n in order])
+        g0, g1 = geo.min(), geo.max()
+        fwd = [n for n in order if 1 in dirs[n]]
+        rev = [n for n in order if -1 in dirs[n]]
+        out = {}
+        if fwd:
+            out["A"] = min(fwd, key=lambda n: abs(p[n]["x"] - g0))
+            left = [n for n in fwd if p[n]["x"] < p[out["A"]]["x"] - tol]
+            if left:
+                out["A'"] = left[0]
+        if rev:
+            out["B"] = min(rev, key=lambda n: abs(p[n]["x"] - g1))
+            right = [n for n in rev if p[n]["x"] > p[out["B"]]["x"] + tol]
+            if right:
+                out["B'"] = right[-1]
+        if "A" in out and "B" in out:
+            xa, xb = p[out["A"]]["x"], p[out["B"]]["x"]
+            mid = [n for n in order if xa + tol < p[n]["x"] < xb - tol]
+            if mid:
+                out["C"] = min(mid, key=lambda n: abs(p[n]["x"]
+                                                      - 0.5 * (xa + xb)))
+        return out
+
     def _check(self):
-        a, b = self.choice()
-        ok = a is not None and b is not None and \
-            self.picks[b]["x"] > self.picks[a]["x"]
-        self.warning.setText("" if ok else "Shot B must be to the right of A.")
-        self.ok_button.setEnabled(ok)
+        c = self.choice()
+        x = {r: self.picks[s]["x"] for r, s in c.items() if s is not None}
+        problem = ""
+        if "A" not in x or "B" not in x:
+            problem = "Shots A and B are needed."
+        elif x["B"] <= x["A"]:
+            problem = "Shot B must be to the right of A."
+        elif "A'" in x and x["A'"] >= x["A"]:
+            problem = "Offset shot A' must be to the left of A."
+        elif "B'" in x and x["B'"] <= x["B"]:
+            problem = "Offset shot B' must be to the right of B."
+        elif "C" in x and not x["A"] < x["C"] < x["B"]:
+            problem = "Centre shot C must be between A and B."
+        self.warning.setText(problem)
+        self.ok_button.setEnabled(not problem)
 
     def choice(self):
-        return self.box_a.currentData(), self.box_b.currentData()
+        """{role: shot number or None}."""
+        return {r: b.currentData() for r, b in self.boxes.items()}
 
 
 class PlusMinusWindow(InterceptTimesWindow):
@@ -99,100 +179,86 @@ class PlusMinusWindow(InterceptTimesWindow):
     title = "Interpret: Time terms - Plus-Minus"
     max_layers = 2
     row_weights = (1.6, 1.)
-    extrapolate = False
+    complete = False
 
     def __init__(self, picks, dx=1., branches=None, parent=None):
         super().__init__(picks, dx, parent)
         self.imported = branches or {}
-        self.pair = None
+        self.chosen = {}
         self.result = None
         self.hover_geo = None
         self.ax_terms = self.middle_axes[0]
         self.ax_minus = self.ax_terms.twinx()
 
+    @property
+    def pair(self):
+        """(A, B) shot numbers, None before the choice."""
+        if "A" not in self.chosen:
+            return None
+        return self.chosen["A"], self.chosen["B"]
+
     def button_list(self):
-        return (("Choose pair...", self.choose_pair),
+        return (("Choose shots...", self.choose_pair),
                 ("Draw hodochrone of A...", lambda: self.draw_pair_branch(0)),
                 ("Draw hodochrone of B...", lambda: self.draw_pair_branch(1)),
                 ("Save...", self.save))
 
     def extra_controls(self):
-        self.extrap_box = QtWidgets.QCheckBox(
-            "Extend the refracted lines\nwhere picks are missing")
-        self.extrap_box.setToolTip(
-            "Unchecked: measured refracted picks only.\nChecked: missing "
-            "refracted times (no pick, or geophone before the crossover "
-            "point) are taken on the straight refracted line of the shot, "
-            "as in Sardine.")
-        self.extrap_box.toggled.connect(self.set_extrapolate)
-        return [self.extrap_box]
+        self.complete_box = QtWidgets.QCheckBox(
+            "Complete missing refracted\ntimes (offset shots, else\n"
+            "straight line)")
+        self.complete_box.setToolTip(
+            "Unchecked: measured refracted picks of A and B only.\n"
+            "Checked: where the refracted pick of A (B) is missing (no pick, "
+            "or geophone before\nthe crossover point), the time of the offset "
+            "shot A' (B') minus the shift delta is used\n(phantoming) where "
+            "A' (B') is refracted; else the straight refracted line of A (B) "
+            "\nextended, as in Sardine.")
+        self.complete_box.toggled.connect(self.set_complete)
+        return [self.complete_box]
 
-    def set_extrapolate(self, on):
-        self.extrapolate = bool(on)
+    def set_complete(self, on):
+        self.complete = bool(on)
         self.redraw()
 
-# Pair and hodochrones --------------------------------------------------------
+# Shots and hodochrones -------------------------------------------------------
 
     def choose_pair(self):
-        """Ask for the reciprocal pair. Returns False if cancelled."""
+        """Ask for the shots. Returns False if cancelled."""
         if self.current is not None:
             self.cancel_branch()
-        dlg = PairDialog(self.picks, self.tol, self.pair, self)
+        dlg = PairDialog(self.picks, self.tol, self.chosen or None, self)
         if not dlg.exec_():
             return False
-        a, b = dlg.choice()
-        self.pair = (a, b)
-        for key in ((a, 1), (b, -1)):
+        self.chosen = {r: s for r, s in dlg.choice().items() if s is not None}
+        for key in self.pair_keys():
             if key in self.branches:
                 continue
             old = self.imported.get(key)
             if old is not None and old.n_segments >= 2:
                 self.branches[key] = old.truncated(2)
         self.message = ""
-        self.set_shots([a, b])
+        self.set_shots(list(self.chosen.values()))
         return True
 
     def choose_shots(self):
         return self.choose_pair()
 
     def set_shots(self, shots):
-        """Shots of the pair, coloured by role (not by position)."""
-        a, b = self.pair
-        self.shots = [a, b]
-        self.colors = {a: ROLE_COLORS["A"], b: ROLE_COLORS["B"]}
+        """Shots of the interpretation, coloured by role (not position)."""
+        self.shots = [s for _, s in self.roles()]
+        self.colors = {s: ROLE_COLORS[r] for r, s in self.roles()}
         self.redraw(rescale=True)
 
     def roles(self):
-        """[(role, shot)] of the pair."""
-        return [] if self.pair is None else list(zip("AB", self.pair))
+        """[(role, shot)] of the chosen shots, in the order of ROLES."""
+        return [(r, self.chosen[r]) for r in ROLES if r in self.chosen]
 
-    def draw_picks(self):
-        super().draw_picks()
-        if self.pair is None:
-            return
-        ax = self.ax_data
-        if self.current is None:
-            ax.set_title("Picks: " + ", ".join(
-                f"{r} = shot {s+1} ({ROLE_NAMES[r]})"
-                for r, s in self.roles()), fontsize="medium")
-        handles = [Line2D([], [], marker="o", ls="-", color=ROLE_COLORS[r],
-                          label=f"{r}: shot {s+1}, {ROLE_NAMES[r]}")
-                   for r, s in self.roles()]
-        # bottom centre: below the refracted arrivals, between the shots
-        ax.legend(handles=handles, fontsize="x-small", loc="lower center")
-
-    def draw_surface(self, ax):
-        super().draw_surface(ax)
-        for r, s in self.roles():
-            ax.annotate(r, (self.picks[s]["x"], 0.), xytext=(0, 9),
-                        textcoords="offset points", ha="center",
-                        va="bottom", fontsize="small", fontweight="bold",
-                        color=ROLE_COLORS[r], annotation_clip=False,
-                        zorder=12)
+    def role_of(self, shot):
+        return next((r for r, s in self.roles() if s == shot), None)
 
     def pair_keys(self):
-        a, b = self.pair
-        return (a, 1), (b, -1)
+        return (self.chosen["A"], 1), (self.chosen["B"], -1)
 
     def draw_pair_branch(self, i):
         if self.pair is None:
@@ -236,9 +302,14 @@ class PlusMinusWindow(InterceptTimesWindow):
         if ba is None or bb is None or ba.n_segments < 2 or \
                 bb.n_segments < 2:
             return
+
+        def opt(role):
+            s = self.chosen.get(role)
+            return None if s is None else (s, self.picks[s])
+
         self.result = plus_minus(ba, bb, self.picks[ka[0]],
-                                 self.picks[kb[0]], self.tol,
-                                 self.extrapolate)
+                                 self.picks[kb[0]], self.tol, self.complete,
+                                 opt("A'"), opt("B'"), opt("C"))
 
     def context_menu(self, event):
         if self.current is not None:
@@ -251,24 +322,70 @@ class PlusMinusWindow(InterceptTimesWindow):
             menu.addAction(f"Draw hodochrone of B (shot {b+1}, ←)",
                            lambda: self.draw_pair_branch(1))
             menu.addSeparator()
-        menu.addAction("Choose pair...", self.choose_pair)
-        act = menu.addAction("Extend the refracted lines where picks are "
-                             "missing")
+        menu.addAction("Choose shots...", self.choose_pair)
+        act = menu.addAction("Complete missing refracted times")
         act.setCheckable(True)
-        act.setChecked(self.extrapolate)
-        act.toggled.connect(self.extrap_box.setChecked)
+        act.setChecked(self.complete)
+        act.toggled.connect(self.complete_box.setChecked)
         menu.addAction("Save interpretation...", self.save)
         menu.exec_(QtGui.QCursor.pos())
 
 # Drawing ---------------------------------------------------------------------
 
-    def draw_model(self):
+    def phantom_points(self):
+        """{end role: (x, t)} of the phantom times used (A' - delta...)."""
+        out = {}
+        if self.result is None:
+            return out
+        for role, o in self.result.offsets.items():
+            if not o.used:
+                continue
+            p = self.picks[o.shot]
+            x = np.array(o.used)
+            i = [int(np.argmin(np.abs(p["rec_x"] - v))) for v in x]
+            out[role[0]] = (x, p["t"][i] - o.delta)
+        return out
+
+    def draw_picks(self):
+        # computed here: the picks panel shows the phantom times
         self.compute()
+        super().draw_picks()
+        if self.pair is None:
+            return
+        ax = self.ax_data
+        if self.current is None:
+            ax.set_title("Picks: " + ", ".join(
+                f"{r} = shot {s+1}" for r, s in self.roles())
+                + " (stars: shots)", fontsize="medium")
+        handles = [Line2D([], [], marker="o", ls="-", color=ROLE_COLORS[r],
+                          label=f"{r}: shot {s+1}, {ROLE_NAMES[r]}")
+                   for r, s in self.roles()]
+        for role, (x, t) in self.phantom_points().items():
+            col = ROLE_COLORS[role]
+            ax.plot(x, t, zorder=3, **marker_style(col, "phantom", "D", 5))
+            handles.append(Line2D([], [], label=f"phantom times of {role} "
+                                  f"({role}' - delta)",
+                                  **marker_style(col, "phantom", "D", 5)))
+        # bottom centre: below the refracted arrivals, between the shots
+        ax.legend(handles=handles, fontsize="x-small", loc="lower center")
+
+    def draw_surface(self, ax):
+        super().draw_surface(ax)
+        for r, s in self.roles():
+            # upper right of the star: below the section title
+            ax.annotate(r, (self.picks[s]["x"], 0.), xytext=(5, 3),
+                        textcoords="offset points", ha="left",
+                        va="bottom", fontsize="small", fontweight="bold",
+                        color=ROLE_COLORS[r], annotation_clip=False,
+                        zorder=12)
+
+    def draw_model(self):
         self.draw_terms()
         ax = self.ax_model
         ax.set_xlabel("x (m)")
         ax.set_ylabel("depth (m)")
-        ax.set_title(SECTION_TITLE, fontsize="medium")
+        # above the role letters of the shots
+        ax.set_title(SECTION_TITLE, fontsize="medium", pad=13)
         self.section = None
         self.ray_artists = []
         self.hover_geo = None
@@ -280,7 +397,7 @@ class PlusMinusWindow(InterceptTimesWindow):
             self.fit_section(1.)
             text = "Draw the hodochrones of A and B (2 segments each)" \
                 if res is None else "No geophone with refracted times " \
-                "from both shots: try the extension of the refracted lines"
+                "from both shots: try completing the missing times"
             ax.text(0.5, 0.5, text, transform=ax.transAxes, ha="center",
                     va="center", color="0.4")
             self.draw_surface(ax)
@@ -305,10 +422,11 @@ class PlusMinusWindow(InterceptTimesWindow):
         ax.fill_between(sec.x, z, zmax, where=inside,
                         color=cmap(norm(res.v2)), lw=0, zorder=1)
         ax.plot(sec.x[inside], z[inside], color="0.15", lw=1.2, zorder=3)
-        meas = np.array([g.measured for g in val])
-        ax.plot(gx[meas], gz[meas], "o", ms=4, color="0.15", zorder=4)
-        ax.plot(gx[~meas], gz[~meas], "o", ms=4, mfc="white", mec="0.15",
-                zorder=4)
+        src = np.array([g.source for g in val])
+        for s in SOURCE_FILL:
+            m = src == s
+            if m.any():
+                ax.plot(gx[m], gz[m], zorder=4, **marker_style("0.15", s))
         xc = 0.5 * (gx.min() + gx.max())
         zc = float(np.interp(xc, sec.x, z))
         box = {"boxstyle": "round,pad=0.2", "fc": "white", "ec": "0.5",
@@ -338,10 +456,15 @@ class PlusMinusWindow(InterceptTimesWindow):
         ax2.yaxis.set_label_position("right")
         ax.tick_params(labelbottom=False)
         ax.grid(alpha=0.3)
+        # each y axis (spine, ticks, labels) in the colour of its terms
+        for a in (ax, ax2):
+            a.spines["left"].set_color(TERM_COLORS[0])
+            a.spines["right"].set_color(TERM_COLORS[1])
+        ax.tick_params(axis="y", colors=TERM_COLORS[0])
+        ax2.tick_params(axis="y", colors=TERM_COLORS[1])
         ax.set_ylabel("T+ (ms)", color=TERM_COLORS[0])
         ax2.set_ylabel("T- (ms)", color=TERM_COLORS[1])
-        ax.set_title("Plus terms (depth) and minus terms (slope: 2/V2); "
-                     "hollow: with extended refracted times",
+        ax.set_title("Plus terms (depth) and minus terms (slope: 2/V2)",
                      fontsize="medium")
         res = self.result
         if res is None:
@@ -350,23 +473,33 @@ class PlusMinusWindow(InterceptTimesWindow):
         if not use:
             return
         x = np.array([g.x for g in use])
-        meas = np.array([g.measured for g in use])
+        src = np.array([g.source for g in use])
         plus = np.array([g.plus for g in use]) * 1000
         minus = np.array([g.minus for g in use]) * 1000
-        for vals, axis, col, lab in ((plus, ax, TERM_COLORS[0], "T+"),
-                                     (minus, ax2, TERM_COLORS[1], "T-")):
-            axis.plot(x[meas], vals[meas], "o", ms=4, color=col, label=lab)
-            axis.plot(x[~meas], vals[~meas], "o", ms=4, mfc="white",
-                      mec=col)
+        handles = []
+        for vals, axis, col, mk, lab in (
+                (plus, ax, TERM_COLORS[0], TERM_MARKERS[0], "T+"),
+                (minus, ax2, TERM_COLORS[1], TERM_MARKERS[1], "T-")):
+            for s in SOURCE_FILL:
+                m = src == s
+                if m.any():
+                    axis.plot(x[m], vals[m], zorder=4,
+                              **marker_style(col, s, mk))
+            handles.append(Line2D([], [], label=lab,
+                                  **marker_style(col, "measured", mk)))
         slope, icpt = res.fit_line
         if np.isfinite(slope):
             xf = np.array([x.min(), x.max()])
-            ax2.plot(xf, (slope * xf + icpt) * 1000, "-", color=TERM_COLORS[1],
-                     lw=1, label=f"fit: V2 = {2/slope:.0f} m/s"
-                     if slope > 0 else "fit")
-        h1, l1 = ax.get_legend_handles_labels()
-        h2, l2 = ax2.get_legend_handles_labels()
-        ax.legend(h1 + h2, l1 + l2, fontsize="x-small", loc="upper left")
+            handles += ax2.plot(xf, (slope * xf + icpt) * 1000, "-",
+                                color=TERM_COLORS[1], lw=1,
+                                label=f"fit: V2 = {2/slope:.0f} m/s"
+                                if slope > 0 else "fit")
+        present = [s for s in SOURCE_FILL if s in src]
+        if len(present) > 1:
+            handles += [Line2D([], [], label=SOURCE_NAMES[s],
+                               **marker_style("0.3", s)) for s in present]
+        ax.legend(handles=handles, fontsize="x-small", loc="upper left",
+                  ncol=2 if len(handles) > 3 else 1)
 
 # Hover -----------------------------------------------------------------------
 
@@ -405,25 +538,69 @@ class PlusMinusWindow(InterceptTimesWindow):
         super().draw_rays(shot)
         if shot is None or self.result is None or self.section is None:
             return
-        # Part of the refractor its measured refracted arrivals come from
         res = self.result
-        b = res.branch_a if shot == res.branch_a.shot else res.branch_b
-        meas = [g for g in res.valid
-                if (g.measured_a if b is res.branch_a else g.measured_b)]
-        ic = res.critical_angle()
-        if not meas or not np.isfinite(ic):
+        role = self.role_of(shot)
+        if role in ("A", "B"):
+            # part of the refractor its measured refracted arrivals come from
+            b = res.branch_a if role == "A" else res.branch_b
+            xs = [g.x for g in res.valid
+                  if (g.measured_a if role == "A" else g.measured_b)]
+            self._illuminate(b.x_shot, b.direction, xs, self.colors[shot])
+        elif role in ("A'", "B'"):
+            self._offset_rays(shot, res.offsets.get(role))
+        elif role == "C":
+            self._centre_rays(shot)
+
+    def _ray(self, x_shot, x_rec, layer, color, lw=0.8, zorder=5):
+        ray = ray_path(self.section, x_shot, x_rec, layer)
+        if ray is None:
+            return
+        self.ray_artists += self.ax_model.plot(
+            *ray, color=color, lw=lw, alpha=0.9, zorder=zorder,
+            clip_on=False)
+        x, z = ray
+        n = len(x)
+        parts = [(0, n - 1)] if layer == 0 else \
+            [(0, 1), (1, n - 2), (n - 2, n - 1)]
+        for i0, i1 in parts:
+            self.ray_artists.append(self._arrow(x[i0:i1 + 1], z[i0:i1 + 1],
+                                                color, zorder))
+
+    def _illuminate(self, x_shot, d, xs, color):
+        """Thick refractor between the critical point of a shot and the
+        emergence point of its farthest refracted arrival in xs."""
+        ic = self.result.critical_angle()
+        if not len(xs) or not np.isfinite(ic):
             return
         sec = self.section
-        far = max(meas, key=lambda g: b.offsets(np.array([g.x]))[0])
-        d = b.direction
-        x_in = b.x_shot + d * float(sec.depth(1, b.x_shot)) * np.tan(ic)
-        x_out = far.x - d * far.depth * np.tan(ic)
+        far = max(xs, key=lambda x: d * x)
+        x_in = x_shot + d * float(sec.depth(1, x_shot)) * np.tan(ic)
+        x_out = far - d * float(sec.depth(1, far)) * np.tan(ic)
         if d * (x_out - x_in) <= 0:
             return
-        xs = np.linspace(x_in, x_out, 50)
+        xi = np.linspace(x_in, x_out, 50)
         self.ray_artists += self.ax_model.plot(
-            xs, sec.depth(1, xs), color=self.colors[shot], lw=5, alpha=0.6,
+            xi, sec.depth(1, xi), color=color, lw=5, alpha=0.6,
             solid_capstyle="butt", zorder=4)
+
+    def _offset_rays(self, shot, off):
+        """Offset shot: rays to the geophones of its phantom times."""
+        if off is None or not off.used:
+            return
+        col = self.colors[shot]
+        for x in off.used:
+            self._ray(off.x, x, 1, col)
+        self._illuminate(off.x, 1 if off.role == "A'" else -1, off.used, col)
+
+    def _centre_rays(self, shot):
+        """Centre shot: its direct waves used for the V1 check."""
+        res = self.result
+        p = self.picks[shot]
+        x_dir = min(crossover_distance(res.branch_a),
+                    crossover_distance(res.branch_b))
+        off = np.abs(p["rec_x"] - p["x"])
+        for x in p["rec_x"][(off > self.tol) & (off <= x_dir)]:
+            self._ray(p["x"], x, 0, self.colors[shot], lw=2.5, zorder=11)
 
     def draw_triangle(self, g):
         """Plus-minus triangle of geophone g: rays from A and B."""
@@ -442,26 +619,17 @@ class PlusMinusWindow(InterceptTimesWindow):
         self.ax_model.add_patch(tri)
         self.ray_artists.append(tri)
         for b in (res.branch_a, res.branch_b):
-            ray = ray_path(sec, b.x_shot, g.x, 1)
-            if ray is None:
-                continue
-            col = self.colors[b.shot]
-            self.ray_artists += self.ax_model.plot(*ray, color=col, lw=1.5,
-                                                   zorder=7, clip_on=False)
-            x, z = ray
-            n = len(x)
-            for i0, i1 in ((0, 1), (1, n - 2), (n - 2, n - 1)):
-                self.ray_artists.append(self._arrow(x[i0:i1 + 1],
-                                                    z[i0:i1 + 1], col, 7))
+            self._ray(b.x_shot, g.x, 1, self.colors[b.shot], lw=1.5,
+                      zorder=7)
         for ax in (self.ax_terms, self.ax_data):
             self.ray_artists.append(ax.axvline(g.x, color="0.3", lw=0.8,
                                                ls="--", zorder=1))
-        flag = "" if g.measured else "\n(with extended times)"
         text = (f"geophone x = {g.x:.1f} m\n"
-                f"t_AG {g.t_a*1000:.2f} ms\nt_BG {g.t_b*1000:.2f} ms\n"
+                f"t_AG {g.t_a*1000:.2f} ms ({g.source_a})\n"
+                f"t_BG {g.t_b*1000:.2f} ms ({g.source_b})\n"
                 f"T_AB {res.t_ab*1000:.2f} ms\n"
                 f"T+ {g.plus*1000:.2f} ms\nT- {g.minus*1000:.2f} ms\n"
-                f"depth {g.depth:.2f} m{flag}")
+                f"depth {g.depth:.2f} m")
         right = g.x > np.mean(self.ax_model.get_xlim())
         self.ray_artists.append(self.ax_model.annotate(
             text, (g.x, 0.), xytext=(-12 if right else 12, -12),
@@ -474,7 +642,7 @@ class PlusMinusWindow(InterceptTimesWindow):
 
     def update_status(self):
         if self.pair is None:
-            text = "Choose a reciprocal pair (button Choose pair...)."
+            text = "Choose the shots (button Choose shots...)."
         elif self.current is not None:
             b = self.current
             side = "right" if b.direction > 0 else "left"
@@ -500,10 +668,11 @@ class PlusMinusWindow(InterceptTimesWindow):
         if self.pair is None:
             self.summary.setPlainText("")
             return
-        (a, _), (b, _) = self.pair_keys()
-        lines = ["PAIR",
-                 f" A: shot {a+1} → (x {self.picks[a]['x']:.1f} m)",
-                 f" B: shot {b+1} ← (x {self.picks[b]['x']:.1f} m)"]
+        lines = ["SHOTS"]
+        arrows = {"A": "→", "A'": "→", "B": "←", "B'": "←", "C": ""}
+        for r, s in self.roles():
+            lines.append(f" {r:2} shot {s+1} {arrows[r]} "
+                         f"(x {self.picks[s]['x']:.1f} m)")
         for k, name in zip(self.pair_keys(), "AB"):
             if k not in self.branches:
                 lines.append(f" hodochrone of {name}: to draw")
@@ -520,9 +689,36 @@ class PlusMinusWindow(InterceptTimesWindow):
         else:
             lines.append("  no pick at the other shot: from the refracted "
                          "lines")
+        if res.offsets:
+            lines += ["", "OFFSET SHOTS"]
+        for role in ("A'", "B'"):
+            o = res.offsets.get(role)
+            if o is None:
+                continue
+            lines.append(f" {role}: refracted beyond x {o.x_refracted:.1f} m")
+            if o.usable:
+                lines.append(f"  delta {o.delta*1000:.2f} ± "
+                             f"{o.scatter*1000:.2f} ms ({o.n_overlap} "
+                             "geophones)")
+                lines.append(f"  phantom times: {len(o.used)} geophones"
+                             if self.complete else
+                             "  used if 'Complete' is checked")
+            else:
+                lines.append("  not usable: < 2 geophones refracted for "
+                             f"both {role[0]} and {role} (offset too short "
+                             "or deep refractor): straight line instead")
         lines += ["", "VELOCITIES",
-                  f" V1 {res.v1:.0f} m/s (direct waves)",
-                  f" V2 {res.v2:.0f} m/s"]
+                  f" V1 {res.v1:.0f} m/s (direct waves of A and B)"]
+        if res.centre:
+            c = res.centre
+            vals = [v for v in (c["left"], c["right"]) if np.isfinite(v)]
+            lines.append(f"  check C: {c['left']:.0f} (left), "
+                         f"{c['right']:.0f} (right) m/s")
+            if vals:
+                dev = 100 * (np.mean(vals) - res.v1) / res.v1
+                lines.append(f"  mean {np.mean(vals):.0f} m/s, "
+                             f"{dev:+.0f} % of V1")
+        lines.append(f" V2 {res.v2:.0f} m/s")
         if res.v2_from_fit:
             lines.append(f"  minus-term fit, {res.fit_points} geophones,"
                          f" RMS {res.fit_rms*1000:.2f} ms")
@@ -533,10 +729,10 @@ class PlusMinusWindow(InterceptTimesWindow):
         val = res.valid
         lines += ["", "REFRACTOR"]
         if val:
-            n_meas = sum(g.measured for g in val)
             z = np.array([g.depth for g in val])
-            lines += [f" {len(val)} geophones ({n_meas} measured,"
-                      f" {len(val)-n_meas} with extended times)",
+            count = {s: sum(g.source == s for g in val) for s in SOURCE_FILL}
+            lines += [f" {len(val)} geophones: " + ", ".join(
+                f"{n} {s}" for s, n in count.items() if n),
                       f" depth {z.min():.2f} to {z.max():.2f} m,"
                       f" mean {z.mean():.2f} m"]
             if self.section is not None and np.isfinite(self.section.dips[0]):
@@ -544,8 +740,8 @@ class PlusMinusWindow(InterceptTimesWindow):
                              "(> 0: deeper towards +x)")
         else:
             lines.append(" no geophone with both refracted times")
-        lines.append(f" extension of refracted lines: "
-                     f"{'on' if self.extrapolate else 'off'}")
+        lines.append(" complete missing times: "
+                     f"{'on' if self.complete else 'off'}")
         self.summary.setPlainText("\n".join(lines))
 
 # Output ----------------------------------------------------------------------
@@ -563,7 +759,7 @@ class PlusMinusWindow(InterceptTimesWindow):
                 os.path.join(os.getcwd(), default), "Text files (*.txt)")
             if not fname:
                 return None
-        with open(fname, "w") as fo:
+        with open(fname, "w", encoding="utf-8") as fo:
             fo.write(report(self.result))
         self.fig.savefig(os.path.splitext(fname)[0] + ".png", dpi=150)
         self.message = f"Saved {fname} and the figure (.png)."

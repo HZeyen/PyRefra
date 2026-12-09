@@ -1,9 +1,10 @@
 import numpy as np
 import pytest
 
-from pyrefra.utilities.intercept_times import (Branch, anchor_time,
+from pyrefra.utilities.intercept_times import (MAX_LAYERS, Branch,
+                                               anchor_time, build_section,
                                                combined_misfit, directions,
-                                               misfit, report)
+                                               misfit, ray_path, report)
 
 V = (400., 1500., 3000.)
 H = (3., 8.)
@@ -80,6 +81,51 @@ def test_anchor_and_directions():
     assert directions(rec, 0., 0.5) == [1]
     assert directions(rec, 6., 0.5) == [-1]
     assert directions(rec, 3., 0.5) == [1, -1]
+
+
+def two_segment_branch(shot, x_shot, direction, v1, v2, tau, far=100.):
+    b = Branch(shot, x_shot, direction, 0.)
+    xc = tau / (1 / v1 - 1 / v2)
+    assert b.add_point(x_shot + direction * xc, xc / v1) is None
+    assert b.add_point(x_shot + direction * far, tau + far / v2) is None
+    return b
+
+
+def test_dipping_refractor_from_reciprocal_pair():
+    v1, v2, dip, length = 500., 2000., np.radians(5.), 100.
+    ic = np.arcsin(v1 / v2)
+    h_a = 4.                                   # perpendicular depth at A
+    h_b = h_a + length * np.sin(dip)           # deeper towards +x
+    fwd = two_segment_branch(0, 0., 1, v1, v1 / np.sin(ic + dip),
+                             2 * h_a * np.cos(ic) / v1, far=length)
+    rev = two_segment_branch(1, length, -1, v1, v1 / np.sin(ic - dip),
+                             2 * h_b * np.cos(ic) / v1, far=length)
+    # apparent velocities differ, the true one is recovered
+    assert fwd.velocities()[1] < v2 < rev.velocities()[1]
+    sec = build_section([fwd, rev], 0., length)
+    assert sec.velocities[1]["velocity"] == pytest.approx(v2)
+    assert sec.velocities[1]["pairs"] == 1
+    (xa, za), (xb, zb) = sec.depth_points[1]
+    assert za == pytest.approx(h_a) and zb == pytest.approx(h_b)
+    assert sec.dips[0] == pytest.approx(5., abs=0.1)
+    # a single branch: apparent velocity only
+    one = build_section([fwd], 0., length)
+    assert not one.velocities[1]["true"]
+
+
+def test_max_layers_and_rays():
+    b = branch_through_layers(0., 1)
+    assert b.n_segments == MAX_LAYERS == 3
+    assert "at most" in b.check_point(300., 1.)
+    sec = build_section([b], 0., 200.)
+    assert sec.depth(2, 50.) == pytest.approx(sum(H))
+    ray = ray_path(sec, 0., 150., 2)
+    assert ray is not None
+    x, z = ray
+    assert x[0] == 0. and x[-1] == pytest.approx(150.)
+    assert z.max() == pytest.approx(sum(H))
+    assert ray_path(sec, 0., 1., 2) is None    # too close for layer 3
+    assert list(b.segment_at(np.array([1., 150.]))) == [0, 2]
 
 
 def test_report():

@@ -233,6 +233,13 @@ class Main(QtWidgets.QWidget):
             "the layers below the shots (intercept-time method)")
         self.window.InterceptTimes.triggered.connect(
             self.utilities.interceptTimes)
+# Time-term methods: menus only for now (greyed out)
+        self.window.timeTermMenu = self.window.interpretMenu.addMenu(
+            "Time terms")
+        for name in ("Plus-Minus", "GRM"):
+            act = self.window.timeTermMenu.addAction(
+                f"{name} (not implemented yet)")
+            act.setEnabled(False)
 # Actions for menu Filter
         self.window.FrequencyFilter.triggered.connect(self.utilities.filterAll)
         self.window.FiltTrace.triggered.connect(self.utilities.filterTrace)

@@ -5,8 +5,10 @@ The measured picks of the chosen shots are plotted together as travel time
 against position (upper panel). For every shot and direction, a hodochrone is
 drawn by clicking its breakpoints: it starts at the shot, each segment must be
 faster than the one before (refractors get faster with depth) and runs away
-from the shot. The layer model below the shots (intercept-time method) is
-built live in the lower panel, and the misfit between the picks and the
+from the shot; at most 3 segments (layers). The section (lower panel) is
+built live: true velocities from forward / reverse pairs, depths below the
+shots from the intercept times, interfaces joined between the shots;
+hovering a shot shows its rays. The misfit between the picks and the
 hodochrones is updated at every mouse move.
 
 Mouse and keys in the upper panel:
@@ -28,18 +30,18 @@ from matplotlib.backends.backend_qt5agg import (
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import ListedColormap, Normalize
 from matplotlib.figure import Figure
-from matplotlib.patches import Rectangle
 from PyQt5 import QtCore, QtGui, QtWidgets
 
-from ..utilities.intercept_times import (Branch, anchor_time, combined_misfit,
+from ..utilities.intercept_times import (MAX_LAYERS, Branch, anchor_time,
+                                         build_section, combined_misfit,
                                          direction_name, directions, misfit,
-                                         report)
+                                         ray_path, report)
 
 # Colour of the curves being drawn, and of refused positions
 DRAW_COLOR = "black"
 REFUSED_COLOR = "#c0392b"
-# Width of the layer columns of the model, as fraction of the profile length
-COLUMN_WIDTH = 0.03
+# Distance (pixels) from a shot star within which its rays are shown
+HOVER_PIXELS = 10
 # Colour scale of the layer velocities (shots use viridis)
 VELOCITY_CMAP = "YlOrBr"
 
@@ -177,14 +179,16 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         self.replaced = None
         self.cursor = None
         self.colors = {}
-        self.data_artists = []
         self.message = ""
+        self.section = None
+        self.ray_artists = []
+        self.hover_shot = None
 
         self.fig = Figure()
         self.canvas = FigureCanvas(self.fig)
         self.canvas.setFocusPolicy(QtCore.Qt.ClickFocus)
         self.toolbar = NavigationToolbar(self.canvas, self)
-        gs = self.fig.add_gridspec(2, 2, height_ratios=(3, 2),
+        gs = self.fig.add_gridspec(2, 2, height_ratios=(1, 1),
                                    width_ratios=(1, 0.02), hspace=0.1,
                                    wspace=0.02, left=0.09, right=0.92,
                                    top=0.95, bottom=0.08)
@@ -198,9 +202,11 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         self.summary.setReadOnly(True)
         self.summary.setFont(QtGui.QFontDatabase.systemFont(
             QtGui.QFontDatabase.FixedFont))
-        self.summary.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
+        self.summary.setLineWrapMode(QtWidgets.QPlainTextEdit.WidgetWidth)
+        self.summary.setHorizontalScrollBarPolicy(
+            QtCore.Qt.ScrollBarAlwaysOff)
 
-        buttons = QtWidgets.QHBoxLayout()
+        buttons = QtWidgets.QVBoxLayout()
         for text, slot in (("Choose shots...", self.choose_shots),
                            ("Pick hodochrone...", self.ask_branch),
                            ("Save...", self.save)):
@@ -213,7 +219,7 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         side.addWidget(self.summary)
         side_w = QtWidgets.QWidget()
         side_w.setLayout(side)
-        side_w.setMinimumWidth(380)
+        side_w.setMinimumWidth(220)
 
         left = QtWidgets.QVBoxLayout()
         left.addWidget(self.canvas, 1)
@@ -225,7 +231,7 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         split.addWidget(left_w)
         split.addWidget(side_w)
         split.setStretchFactor(0, 1)
-        split.setSizes([1100, 400])
+        split.setSizes([1220, 280])
         lay = QtWidgets.QHBoxLayout(self)
         lay.addWidget(split)
         self.resize(1500, 950)
@@ -353,6 +359,11 @@ class InterceptTimesWindow(QtWidgets.QWidget):
 
     def on_move(self, event):
         if self.current is None:
+            shot = self.hovered_shot(event)
+            if shot != self.hover_shot:
+                self.hover_shot = shot
+                self.draw_rays(shot)
+                self.canvas.draw_idle()
             return
         if event.inaxes is self.ax_data:
             self.cursor = (event.xdata, event.ydata)
@@ -416,6 +427,7 @@ class InterceptTimesWindow(QtWidgets.QWidget):
             self.ax_data.set_xlim(xlim)
             self.ax_data.set_ylim(ylim)
         self.draw_model()
+        self.hover_shot = None
         self.update_summary()
         self.canvas.draw_idle()
 
@@ -500,80 +512,164 @@ class InterceptTimesWindow(QtWidgets.QWidget):
                 textcoords="offset points", ha="right" if right else "left",
                 fontsize="small", color=color, zorder=8))
 
+    def model_branches(self):
+        """Validated branches, and the one being drawn (live model)."""
+        branches = self.shown_branches()
+        if self.current is not None and self.current.n_segments:
+            branches = branches + [self.current]
+        return branches
+
+    def profile_extent(self):
+        xs = [self.picks[n]["x"] for n in self.shots]
+        all_x = np.concatenate([self.picks[n]["rec_x"] for n in self.shots]
+                               + [np.array(xs)])
+        return all_x.min(), all_x.max()
+
+    def draw_surface(self, ax):
+        """Geophones (triangles) and shots (stars) at the surface."""
+        geo = np.unique(np.concatenate([self.picks[n]["rec_x"]
+                                        for n in self.shots]))
+        ax.plot(geo, np.zeros_like(geo), "v", ms=4, color="0.35",
+                clip_on=False, zorder=9)
+        for n in self.shots:
+            ax.plot([self.picks[n]["x"]], [0.], "*", ms=12,
+                    color=self.colors[n], mec="k", mew=0.5, clip_on=False,
+                    zorder=10)
+
+    def _label_position(self, x_min, x_max):
+        """Centre of the widest gap between shots: room for the labels."""
+        xs = np.sort(np.r_[x_min, [self.picks[n]["x"] for n in self.shots],
+                           x_max])
+        i = int(np.argmax(np.diff(xs)))
+        return 0.5 * (xs[i] + xs[i + 1])
+
     def draw_model(self):
         ax = self.ax_model
         ax.set_xlabel("x (m)")
         ax.set_ylabel("depth (m)")
-        ax.grid(alpha=0.3)
-        ax.set_title("Layers below the shots (apparent velocities)",
-                     fontsize="medium")
-        branches = self.shown_branches()
-        if self.current is not None and self.current.n_segments:
-            branches = branches + [self.current]
-        xs = [self.picks[n]["x"] for n in self.shots] or [0., 1.]
-        all_x = np.concatenate([self.picks[n]["rec_x"] for n in self.shots]
-                               + [np.array(xs)])
-        width = COLUMN_WIDTH * max(all_x.max() - all_x.min(), 1.)
-        models = [(b, b.model()) for b in branches]
-        vels = [lay["velocity"] for _, m in models for lay in m]
-        bottoms = [lay["top"] + lay["thickness"] for _, m in models
-                   for lay in m if lay["thickness"] is not None
-                   and np.isfinite(lay["thickness"])]
-        zmax = max(max(bottoms, default=0.) * 1.4, 1.)
-        if not vels:
-            ax.set_ylim(zmax, 0)
-            ax.text(0.5, 0.5, "Validated hodochrones build the model here",
+        self.section = None
+        self.ray_artists = []
+        branches = self.model_branches()
+        if not self.shots:
+            return
+        x_min, x_max = self.profile_extent()
+        if not branches:
+            ax.set_ylim(10., 0.)
+            ax.set_title("Section", fontsize="medium")
+            ax.text(0.5, 0.5, "Validated hodochrones build the section here",
                     transform=ax.transAxes, ha="center", va="center",
                     color="0.4")
+            self.draw_surface(ax)
             self.cax.set_visible(False)
             return
+        sec = build_section(branches, x_min, x_max)
+        self.section = sec
+        vels = [v["velocity"] for v in sec.velocities]
+        zmax = max(max((z.max() for z in sec.interfaces), default=0.) * 1.5,
+                   1.)
         norm = Normalize(min(vels), max(vels) if max(vels) > min(vels)
                          else min(vels) + 1)
         # without the palest colours, invisible on white
         cmap = ListedColormap(colormaps[VELOCITY_CMAP](
             np.linspace(0.15, 1., 256)))
-        interfaces = {}
-        for b, layers in models:
-            x0 = b.x_shot if b.direction > 0 else b.x_shot - width
-            edge = "k" if b is self.current else "none"
-            for k, lay in enumerate(layers):
-                top = lay["top"]
-                h = lay["thickness"]
-                bot = zmax if h is None else top + h
-                if not (np.isfinite(top) and np.isfinite(bot)) or bot <= top:
-                    continue
-                ax.add_patch(Rectangle((x0, top), width, bot - top,
-                                       fc=cmap(norm(lay["velocity"])),
-                                       ec=edge, lw=0.8, zorder=3))
-                if k > 0:
-                    interfaces.setdefault(k, []).append(
-                        (x0 + 0.5 * width, top))
-        for k, pts in interfaces.items():
-            pts.sort()
-            if len(pts) > 1:
-                ax.plot(*zip(*pts), "--", color="0.25", lw=1., zorder=4)
-            ax.plot(*zip(*pts), "o", ms=3, color="0.25", zorder=4)
-        for n in self.shots:
-            ax.axvline(self.picks[n]["x"], color=self.colors[n], lw=0.6,
-                       alpha=0.5, zorder=1)
+        tops = [np.zeros_like(sec.x)] + sec.interfaces
+        bottoms = sec.interfaces + [np.full_like(sec.x, zmax)]
+        for k, v in enumerate(vels):
+            ax.fill_between(sec.x, tops[k], bottoms[k], color=cmap(norm(v)),
+                            lw=0, zorder=1)
+        for k, z in enumerate(sec.interfaces, start=1):
+            ax.plot(sec.x, z, color="0.15", lw=1.2, zorder=3)
+            if k in sec.depth_points:
+                ax.plot(*zip(*sec.depth_points[k]), "o", ms=4, color="0.15",
+                        zorder=4)
+        # True velocity (and dip of the top) in the middle of every layer
+        xc = self._label_position(x_min, x_max)
+        box = {"boxstyle": "round,pad=0.2", "fc": "white", "ec": "0.5",
+               "alpha": 0.85}
+        for k, info in enumerate(sec.velocities):
+            z_top = np.interp(xc, sec.x, tops[k])
+            z_bot = np.interp(xc, sec.x, bottoms[k])
+            text = f"V{k+1} = {info['velocity']:.0f} m/s"
+            if not info["true"]:
+                text += "\n(apparent: no reverse shot)"
+            elif k and np.isfinite(sec.dips[k - 1]):
+                text += f"\ntop dip {sec.dips[k - 1]:+.1f}°"
+            ax.text(xc, 0.5 * (z_top + z_bot), text, ha="center",
+                    va="center", fontsize="small", bbox=box, zorder=6)
+        # Apparent velocities next to the shots, arrow = shooting direction
+        for b in branches:
+            for k, v in enumerate(b.velocities()):
+                z_top = sec.depth(k, b.x_shot)
+                z_bot = sec.depth(k + 1, b.x_shot) if k < len(sec.interfaces)\
+                    else zmax
+                text = f"{v:.0f}→" if b.direction > 0 else f"←{v:.0f}"
+                ax.annotate(text, (b.x_shot, 0.5 * (z_top + z_bot)),
+                            xytext=(4 * b.direction, 0),
+                            textcoords="offset points", va="center",
+                            ha="left" if b.direction > 0 else "right",
+                            fontsize="x-small", color="0.1", zorder=7,
+                            bbox={"boxstyle": "round,pad=0.1", "fc": "white",
+                                  "ec": "none", "alpha": 0.75})
+        self.draw_surface(ax)
         ax.set_ylim(zmax, 0)
+        ax.set_title("Section: true velocities in the layers, apparent ones "
+                     "at the shots (arrows). Hover a shot: its rays",
+                     fontsize="medium")
         self.cax.set_visible(True)
         sm = ScalarMappable(norm, cmap)
         sm.set_array([])
         self.fig.colorbar(sm, cax=self.cax, label="velocity (m/s)")
+
+    def hovered_shot(self, event):
+        """Shot whose star (picks or section) is under the mouse."""
+        for ns in self.shots:
+            p = self.picks[ns]
+            for ax, t in ((self.ax_data, anchor_time(p["rec_x"], p["t"],
+                                                     p["x"], self.tol)),
+                          (self.ax_model, 0.)):
+                if event.inaxes is not ax and event.inaxes is not None:
+                    continue
+                px, py = ax.transData.transform((p["x"], t))
+                if np.hypot(px - event.x, py - event.y) <= HOVER_PIXELS:
+                    return ns
+        return None
+
+    def draw_rays(self, shot):
+        """Rays of the hodochrones of one shot in the section."""
+        for a in self.ray_artists:
+            a.remove()
+        self.ray_artists = []
+        if shot is None or self.section is None:
+            return
+        p = self.picks[shot]
+        for b in self.model_branches():
+            if b.shot != shot:
+                continue
+            use = b.offsets(p["rec_x"]) > 0
+            for xr in p["rec_x"][use]:
+                layer = int(b.segment_at(np.array([xr]))[0])
+                ray = ray_path(self.section, b.x_shot, xr, layer)
+                if ray is not None:
+                    # direct waves run along the surface: above the markers
+                    self.ray_artists += self.ax_model.plot(
+                        *ray, color=self.colors[shot],
+                        lw=2.5 if layer == 0 else 0.8, alpha=0.9,
+                        zorder=11 if layer == 0 else 5, clip_on=False)
 
 # Texts -----------------------------------------------------------------------
 
     def update_status(self):
         if self.current is None:
             text = ("Right click > Pick a hodochrone... (or the button) to "
-                    "interpret a shot. Right click also deletes or saves.")
+                    "interpret a shot. Right click also deletes or saves. "
+                    "Hover a shot star to see its rays in the section.")
         else:
             b = self.current
             side = "right" if b.direction > 0 else "left"
             text = (f"Shot {b.shot+1}: left click the breakpoints towards "
                     f"the {side}; every segment is a deeper, faster layer "
-                    f"(now {b.n_segments} layer(s)). Backspace: remove last "
+                    f"(now {b.n_segments} of at most {MAX_LAYERS} layers). "
+                    "Backspace: remove last "
                     "point - Enter or right click > OK: validate - Esc: "
                     "cancel.")
         if self.message:
@@ -582,46 +678,66 @@ class InterceptTimesWindow(QtWidgets.QWidget):
 
     def update_summary(self):
         self.update_status()
-        lines = []
         residuals = []
+        shots = []
         for b in self.shown_branches():
-            res = self._branch_text(b, lines)
-            residuals.append(res)
+            shots.append("")
+            residuals.append(self._branch_text(b, shots))
         mae, rms, n = combined_misfit(residuals)
-        lines.append(f"ALL VALIDATED: {n} picks  MAE {mae*1000:6.2f} ms  "
-                     f"RMS {rms*1000:6.2f} ms")
+        lines = self._layers_text()
+        lines += ["", "MISFIT (validated)", f" {n} picks",
+                  f" MAE {mae*1000:.2f} ms", f" RMS {rms*1000:.2f} ms"]
         if self.current is not None:
-            lines.append("")
-            lines.append("BEING DRAWN" + (" (with the cursor point)"
-                                         if self.cursor else "") + ":")
             b = self.current
             if self.cursor is not None and b.check_point(*self.cursor) is None:
                 b = Branch(b.shot, b.x_shot, b.direction, b.t0,
                            list(b.points) + [tuple(self.cursor)])
-            residuals.append(self._branch_text(b, lines))
+            drawn = ["", "BEING DRAWN" + (" (+ cursor)" if self.cursor
+                                         else "")]
+            residuals.append(self._branch_text(b, drawn))
             mae, rms, n = combined_misfit(residuals)
-            lines.append(f"ALL + DRAWN: {n} picks  MAE {mae*1000:6.2f} ms  "
-                         f"RMS {rms*1000:6.2f} ms")
+            lines += ["", "MISFIT (validated + drawn)", f" {n} picks",
+                      f" MAE {mae*1000:.2f} ms", f" RMS {rms*1000:.2f} ms"]
+            lines += drawn
+        if shots:
+            lines += ["", "HODOCHRONES"] + shots
         self.summary.setPlainText("\n".join(lines))
+
+    def _layers_text(self):
+        sec = self.section
+        if sec is None:
+            return ["LAYERS", " (none yet)"]
+        lines = ["LAYERS (true velocity;", " dip > 0: deeper towards +x)"]
+        for k, info in enumerate(sec.velocities):
+            lines.append(f" V{k+1} {info['velocity']:.0f} m/s")
+            if not info["true"]:
+                lines.append("   apparent only (no reverse shot)")
+            elif k:
+                dip = sec.dips[k - 1]
+                lines.append(f"   {info['pairs']} fwd/rev pair(s)"
+                             + (f", top dip {dip:+.1f}°"
+                                if np.isfinite(dip) else ""))
+        for k, pts in sorted(sec.depth_points.items()):
+            lines.append(f" Top of layer {k+1} below shots:")
+            lines += [f"   x {x:.1f} m: {z:.2f} m" for x, z in pts]
+        return lines
 
     def _branch_text(self, b, lines):
         p = self.picks[b.shot]
         res, mae, rms = misfit(b, p["rec_x"], p["t"])
-        lines.append(f"Shot {b.shot+1} x={b.x_shot:.1f} m "
-                     f"{'+x' if b.direction > 0 else '-x'}: "
-                     f"{len(res)} picks MAE {mae*1000:.2f} ms "
-                     f"RMS {rms*1000:.2f} ms")
+        arrow = "→" if b.direction > 0 else "←"
+        lines.append(f"Shot {b.shot+1} {arrow} (x {b.x_shot:.1f} m)")
+        lines.append(f" {len(res)} picks, MAE {mae*1000:.2f} ms,"
+                     f" RMS {rms*1000:.2f} ms")
         for k, lay in enumerate(b.model()):
             th = lay["thickness"]
             if th is None:
                 th_txt = ""
             elif np.isfinite(th) and th > 0:
-                th_txt = f"  h {th:6.2f} m"
+                th_txt = f", h {th:.2f} m"
             else:
-                th_txt = "  h  ???  (check breakpoints)"
-            lines.append(f"  L{k+1} v {lay['velocity']:6.0f} m/s  "
-                         f"top {lay['top']:6.2f} m{th_txt}")
-        lines.append("")
+                th_txt = ", h ??? (check points)"
+            lines.append(f" L{k+1} {lay['velocity']:.0f} m/s{th_txt}")
         return res
 
 # Output ----------------------------------------------------------------------

@@ -8,7 +8,7 @@ Segment k of the polyline is the arrival from the top of layer k
 (k = 0: direct wave in the first layer). Slownesses must decrease from one
 segment to the next (velocities increase with depth): the polyline is then
 concave and its time at any offset is the minimum over the lines of its
-segments.
+segments. At most MAX_LAYERS layers.
 
 With s_k the slowness of segment k and tau_k its intercept time at the shot,
 relative to t0, the thickness of the layers is obtained recursively
@@ -16,14 +16,27 @@ relative to t0, the thickness of the layers is obtained recursively
 
     tau_k = sum_{j<k} 2 h_j sqrt(s_j**2 - s_k**2)
 
-The velocities are the apparent ones along the profile: forward and reverse
-branches over the same refractor differ if it dips.
+The slownesses of one branch are apparent: over a dipping refractor, the
+branch shooting down-dip is slower than the one shooting up-dip. True
+velocities come from reciprocal pairs, a branch towards +x of one shot and a
+branch towards -x of a shot further right, both seeing the refractor:
+
+    layer 2 (first refractor), dip d, critical angle i:
+        sin(i + d) = V1 / v+,  sin(i - d) = V1 / v-,  V2 = V1 / sin(i)
+    deeper refractors (usual approximation for small dips):
+        V = 2 v+ v- / (v+ + v-)
+
+The depths below every shot are then computed with the true velocities and
+the intercept times of its branches, and the interfaces of the section join
+the depths below the shots (their slope is the dip).
 """
 
 from dataclasses import dataclass, field
 from datetime import datetime
 
 import numpy as np
+
+MAX_LAYERS = 3
 
 
 @dataclass
@@ -54,11 +67,16 @@ class Branch:
             return np.array([])
         return np.diff(pts[:, 1]) / (self.direction * np.diff(pts[:, 0]))
 
+    def velocities(self):
+        return 1. / self.slownesses()
+
     def check_point(self, x, t):
         """
         Return None if (x, t) may be added as next breakpoint, else the reason
         why it is refused.
         """
+        if self.n_segments >= MAX_LAYERS:
+            return f"at most {MAX_LAYERS} layers"
         x_last, t_last = self.points[-1]
         dist = self.direction * (x - x_last)
         if dist <= 0:
@@ -83,15 +101,20 @@ class Branch:
         if len(self.points) > 1:
             self.points.pop()
 
+    def _lines(self, x):
+        sl = self.slownesses()
+        off = np.atleast_1d(self.offsets(x))
+        return self.t0 + self.intercepts()[:, None] + sl[:, None] * off
+
     def predict(self, x):
         """Travel times of the branch at positions x (extrapolating ends)."""
-        sl = self.slownesses()
-        if not len(sl):
+        if not self.n_segments:
             return np.full(np.shape(x), np.nan)
-        off = self.offsets(x)
-        tau = self.intercepts()
-        lines = self.t0 + tau[:, None] + sl[:, None] * np.atleast_1d(off)
-        return lines.min(axis=0).reshape(np.shape(x))
+        return self._lines(x).min(axis=0).reshape(np.shape(x))
+
+    def segment_at(self, x):
+        """Index of the segment (layer) giving the first arrival at x."""
+        return self._lines(x).argmin(axis=0).reshape(np.shape(x))
 
     def intercepts(self):
         """Intercept times of the segments at the shot, relative to t0."""
@@ -100,9 +123,10 @@ class Branch:
         off = self.offsets(pts[:-1, 0])
         return pts[:-1, 1] - sl * off - self.t0
 
-    def model(self):
+    def model(self, velocities=None):
         """
-        Layer model below the shot.
+        Layer model below the shot, with the apparent velocities of the
+        branch or with the given (true) velocities.
 
         Returns
         -------
@@ -110,6 +134,8 @@ class Branch:
         (None for the deepest layer) and top (depth of the top of the layer).
         """
         sl = self.slownesses()
+        if velocities is not None:
+            sl = 1. / np.asarray(velocities[:len(sl)], dtype=float)
         tau = self.intercepts()
         layers = []
         thick = []
@@ -120,9 +146,10 @@ class Branch:
                            "top": top})
             if k == 0:
                 continue
-            rest = tau[k] - sum(2 * thick[j] * np.sqrt(sl[j]**2 - s**2)
-                                for j in range(k - 1))
-            h = rest / (2 * np.sqrt(sl[k - 1]**2 - s**2))
+            with np.errstate(invalid="ignore", divide="ignore"):
+                rest = tau[k] - sum(2 * thick[j] * np.sqrt(sl[j]**2 - s**2)
+                                    for j in range(k - 1))
+                h = rest / (2 * np.sqrt(sl[k - 1]**2 - s**2))
             thick.append(h)
             layers[k - 1]["thickness"] = h
             top += h
@@ -155,6 +182,158 @@ def combined_misfit(residual_list):
         return np.nan, np.nan, 0
     return np.abs(res).mean(), np.sqrt((res**2).mean()), len(res)
 
+
+# True velocities and section ------------------------------------------------
+
+def reciprocal_pairs(branches, layer):
+    """Pairs (branch towards +x, branch towards -x of a shot further right)
+    that both see layer `layer` (0-based)."""
+    fwd = [b for b in branches if b.direction > 0 and b.n_segments > layer]
+    rev = [b for b in branches if b.direction < 0 and b.n_segments > layer]
+    return [(f, r) for f in fwd for r in rev if r.x_shot > f.x_shot]
+
+
+def true_velocities(branches):
+    """
+    Velocity of every layer from all branches.
+
+    Returns a list (one dict per layer) with keys velocity, apparent (list of
+    (branch, apparent velocity)), pairs (number of reciprocal pairs used) and
+    true (False if no reciprocal pair: mean of the apparent velocities).
+    """
+    branches = [b for b in branches if b.n_segments]
+    n_lay = max((b.n_segments for b in branches), default=0)
+    out = []
+    for k in range(n_lay):
+        app = [(b, b.velocities()[k]) for b in branches if b.n_segments > k]
+        pairs = reciprocal_pairs(branches, k) if k else []
+        vals = []
+        for f, r in pairs:
+            vf, vr = f.velocities()[k], r.velocities()[k]
+            v = 2 * vf * vr / (vf + vr)
+            if k == 1:
+                v1 = out[0]["velocity"]
+                if v1 < min(vf, vr):
+                    ic = 0.5 * (np.arcsin(v1 / vf) + np.arcsin(v1 / vr))
+                    v = v1 / np.sin(ic)
+            vals.append(v)
+        if k == 0 or not vals:
+            v = float(np.mean([a for _, a in app]))
+        else:
+            v = float(np.mean(vals))
+        out.append({"velocity": v, "apparent": app, "pairs": len(vals),
+                    "true": bool(k == 0 or vals)})
+    # Velocities must increase with depth for the depth calculation
+    for k in range(1, len(out)):
+        if out[k]["velocity"] <= out[k - 1]["velocity"]:
+            out[k]["velocity"] = out[k - 1]["velocity"] * 1.01
+    return out
+
+
+def shot_depths(branches, velocities):
+    """
+    Interface depths below every shot with the true velocities.
+
+    Returns {interface index k (1 = top of layer 2): [(x shot, depth)]},
+    the depths of the branches of one shot being averaged.
+    """
+    per_shot = {}
+    for b in branches:
+        if b.n_segments < 2:
+            continue
+        for k, lay in enumerate(b.model(velocities)[1:], start=1):
+            if np.isfinite(lay["top"]) and lay["top"] > 0:
+                per_shot.setdefault((k, b.x_shot), []).append(lay["top"])
+    out = {}
+    for (k, x), z in sorted(per_shot.items()):
+        out.setdefault(k, []).append((x, float(np.mean(z))))
+    return out
+
+
+@dataclass
+class Section:
+    """Layered section: interfaces z_k(x) on a grid x, velocities."""
+
+    x: np.ndarray
+    interfaces: list
+    velocities: list
+    depth_points: dict
+    dips: list
+
+    def depth(self, k, x):
+        """Depth of interface k (0 = surface) at x."""
+        if k == 0:
+            return np.zeros(np.shape(x))
+        return np.interp(x, self.x, self.interfaces[k - 1])
+
+
+def build_section(branches, x_min, x_max, n=300):
+    """
+    Section of all branches: true velocities, interfaces joining the depths
+    below the shots (constant beyond the outer shots), dip of every
+    interface (degrees, positive when deepening towards +x).
+    """
+    info = true_velocities(branches)
+    vels = [d["velocity"] for d in info]
+    pts = shot_depths(branches, vels)
+    x = np.linspace(x_min, x_max, n)
+    interfaces = []
+    dips = []
+    above = np.zeros_like(x)
+    for k in range(1, len(vels)):
+        p = pts.get(k)
+        if not p:
+            z = above.copy()
+            dips.append(np.nan)
+        else:
+            px, pz = np.array(p).T
+            z = np.maximum(np.interp(x, px, pz), above)
+            dips.append(float(np.degrees(np.arctan(np.polyfit(px, pz, 1)[0])))
+                        if len(px) > 1 else np.nan)
+        interfaces.append(z)
+        above = z
+    return Section(x, interfaces, info, pts, dips)
+
+
+def ray_path(section, x_shot, x_rec, layer, n=40):
+    """
+    Ray from the shot to the receiver, refracted along the top of `layer`
+    (0: direct wave along the surface), following the interfaces of the
+    section with the critical angles of the true velocities.
+
+    Returns (x, z) arrays, or None if the receiver is too close to the shot
+    for this refractor.
+    """
+    if layer == 0:
+        return np.array([x_shot, x_rec]), np.zeros(2)
+    d = 1. if x_rec > x_shot else -1.
+    vels = [v["velocity"] for v in section.velocities]
+    vk = vels[layer]
+
+    def leg(x0, direction):
+        xs, zs = [x0], [0.]
+        x = x0
+        for j in range(layer):
+            sin = vels[j] / vk
+            if sin >= 1:
+                return None
+            h = section.depth(j + 1, x) - section.depth(j, x)
+            x = x + direction * h * sin / np.sqrt(1 - sin**2)
+            xs.append(x)
+            zs.append(float(section.depth(j + 1, x)))
+        return xs, zs
+
+    down = leg(x_shot, d)
+    up = leg(x_rec, -d)
+    if down is None or up is None or d * (up[0][-1] - down[0][-1]) <= 0:
+        return None
+    xr = np.linspace(down[0][-1], up[0][-1], n)
+    zr = section.depth(layer, xr)
+    return (np.r_[down[0], xr, up[0][::-1]],
+            np.r_[down[1], zr, up[1][::-1]])
+
+
+# Picks ----------------------------------------------------------------------
 
 def shot_picks(traces, geom, files=None):
     """
@@ -214,10 +393,28 @@ def direction_name(direction):
 def report(branches, picks):
     """Text of the interpretation, as written to file."""
     lines = [f"PyRefra intercept-time interpretation, "
-             f"{datetime.now():%Y-%m-%d %H:%M:%S}",
-             "Velocities are apparent velocities along the profile; depths "
-             "are vertical below the shot (horizontal layers assumed).", ""]
+             f"{datetime.now():%Y-%m-%d %H:%M:%S}", ""]
     all_res = []
+    xs = [x for p in picks.values() for x in p["rec_x"]] + \
+        [b.x_shot for b in branches]
+    sec = build_section(branches, min(xs), max(xs))
+    lines.append("Layers (true velocities from forward / reverse pairs; dip "
+                 "positive when deepening towards +x)")
+    for k, info in enumerate(sec.velocities):
+        how = f"{info['pairs']} reciprocal pair(s)" if k else \
+            "mean of the direct waves"
+        if not info["true"]:
+            how = "no reciprocal pair: mean of apparent velocities"
+        dip = "" if k == 0 or not np.isfinite(sec.dips[k - 1]) else \
+            f", dip of its top {sec.dips[k - 1]:.1f} deg"
+        lines.append(f"  V{k+1} = {info['velocity']:.0f} m/s ({how}){dip}")
+    lines.append("  Depths of the interfaces below the shots [m]:")
+    for k, pts in sorted(sec.depth_points.items()):
+        lines.append(f"    top of layer {k+1}: " + ", ".join(
+            f"x {x:.2f}: {z:.2f}" for x, z in pts))
+    lines.append("")
+    lines.append("Hodochrones (apparent velocities; thicknesses with "
+                 "horizontal layers)")
     for b in sorted(branches, key=lambda b: (b.x_shot, -b.direction)):
         p = picks.get(b.shot)
         res, mae, rms = misfit(b, p["rec_x"], p["t"]) if p else ([], np.nan,

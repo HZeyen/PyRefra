@@ -7,6 +7,7 @@ Contains the following Classes:
     newWindow
 """
 
+import numpy as np
 from PyQt5.QtWidgets import QVBoxLayout, QWidget
 from matplotlib.backends.backend_qt5agg import (
         FigureCanvasQTAgg as FigureCanvas,
@@ -125,6 +126,21 @@ class newWindow(QWidget):
         self.layout.addWidget(self.toolbar)
 
 
+class CoordToolbar(NavigationToolbar):
+    """
+    Matplotlib tool bar of the seismogram that writes the cursor position
+    into a label of its own (placed by the window after the other controls
+    of the tool bar row) instead of at its right end.
+    """
+
+    def __init__(self, canvas, parent, label):
+        self.coord_label = label
+        super().__init__(canvas, parent, coordinates=False)
+
+    def set_message(self, s):
+        self.coord_label.setText(s)
+
+
 class CanvasMixin:
     """Canvas, figure list, help line and plot saving of the data window."""
 
@@ -146,18 +162,24 @@ class CanvasMixin:
             lambda event: fit_seismogram_margins(event.canvas.figure))
         self.mplvl.addWidget(self.canvas)
         self.canvas.draw()
-        self.toolbar = NavigationToolbar(self.canvas, self)
-# Tool bar row: matplotlib tool bar and the "normalize each trace" check box.
-# Fixed height, so that all the free space goes to the seismogram
+# Tool bar row: matplotlib tool bar, the "normalize each trace" check box
+# and gain button, then the cursor position. Fixed height, so that all the
+# free space goes to the seismogram
         self._removeToolbarRow()
         self.toolbar_row = QtWidgets.QWidget(self)
         self.toolbar_row.setSizePolicy(QtWidgets.QSizePolicy.Preferred,
                                        QtWidgets.QSizePolicy.Fixed)
+        coord = QtWidgets.QLabel(self.toolbar_row)
+        coord.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
+                            QtWidgets.QSizePolicy.Preferred)
+        coord.setMinimumWidth(10)
+        self.toolbar = CoordToolbar(self.canvas, self, coord)
         row = QtWidgets.QHBoxLayout(self.toolbar_row)
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.toolbar)
         row.addWidget(self.traceControls())
-        row.addStretch(1)
+        row.addSpacing(16)
+        row.addWidget(coord, stretch=1)
         self.mplvl.addWidget(self.toolbar_row)
 # Ctrl + mouse wheel on a trace changes its individual gain
         self.canvas.mpl_connect("scroll_event", self.traceGainScroll)
@@ -208,16 +230,29 @@ class CanvasMixin:
             lay = QtWidgets.QHBoxLayout(controls)
             lay.setContentsMargins(0, 0, 0, 0)
             lay.addWidget(self.traceNormBox())
-            reset = QtWidgets.QPushButton("reset trace gains")
+            reset = QtWidgets.QPushButton("reset Ctrl+wheel gains")
             reset.setFocusPolicy(QtCore.Qt.NoFocus)
             reset.setToolTip(
-                "Ctrl + mouse wheel on a trace multiplies or divides its "
-                "display gain by 1.41.\nThis button sets all these gains "
-                "back to 1.")
+                "Ctrl + mouse wheel on a trace multiplies or divides the "
+                "display gain of this trace by 1.41.\nThis button sets all "
+                "these individual gains back to 1 (it is greyed out while "
+                "no trace has its own gain).\nThe global amplitude (keys + "
+                "and -) is not changed.")
             reset.clicked.connect(self.resetTraceGains)
             lay.addWidget(reset)
+            self.reset_gain_btn = reset
             self.trace_controls = controls
+        self.updateGainButton()
         return controls
+
+    def updateGainButton(self):
+        """Enable the reset button only if a trace has its own gain."""
+        btn = getattr(self, "reset_gain_btn", None)
+        if btn is None:
+            return
+        gains = getattr(self, "trace_gain", None)
+        changed = gains is not None and not np.allclose(gains, 1.)
+        btn.setEnabled(bool(changed))
 
     def traceNormBox(self):
         """

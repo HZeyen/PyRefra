@@ -92,6 +92,7 @@ class InteractionMixin:
             self.trace_gain[trace] = 1.
         print(f"Trace {trace+1}: display gain x "
               f"{self.trace_gain[trace]:.2f}")
+        self.updateGainButton()
         self.drawNew(True)
         self.setHelp(self.main_text)
 
@@ -101,6 +102,7 @@ class InteractionMixin:
             return
         self.trace_gain[:] = 1.
         print("Individual trace gains reset")
+        self.updateGainButton()
         self.drawNew(True)
         self.setHelp(self.main_text)
 

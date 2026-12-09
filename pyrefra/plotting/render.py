@@ -48,6 +48,26 @@ def agc_calc(data, n_agc_win):
     return data
 
 
+def coord_formatter(text_x, text_y):
+    """
+    Function giving the text of the cursor position shown in the tool bar:
+    "x = 12.30 m    t = 0.0453 s". The units are taken from the axis labels
+    (text in brackets); without unit, x is written as a plain number.
+    """
+    def unit(text, default):
+        if "[" in text and "]" in text:
+            return text[text.rfind("[")+1:text.rfind("]")].strip()
+        return default
+
+    ux = unit(text_x, "")
+    ut = unit(text_y, "s")
+
+    def fmt(x, y):
+        sx = f"x = {x:.2f} {ux}".rstrip()
+        return f"{sx}    t = {y:.4f} {ut}"
+    return fmt
+
+
 def set_ticks(minval, maxval, ntick=5, dtick=5.):
     """
     Function
@@ -266,6 +286,7 @@ class RenderMixin:
             ax.set_xlabel(text_x, fontsize=18)
             ax.set_ylabel(text_y, fontsize=18)
             ax.set_title(text_t, fontsize=20)
+            ax.format_coord = coord_formatter(text_x, text_y)
             ax_xmin, ax_xmax = ax.get_xlim()
             ax_ymin, ax_ymax = ax.get_ylim()
             ax.text(ax_xmin, ax_ymax+(ax_ymax-ax_ymin)*0.01,

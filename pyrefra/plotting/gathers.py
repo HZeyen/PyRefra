@@ -217,6 +217,7 @@ class GatherMixin:
         self.addMPL(self.figs[0])
         self.fig_plotted = 0
         self.fig_plotted_R = 0
+        self.highlightPlotted()
 # Plot picks
         self.picksPlot(self.figs[self.fig_plotted],
                        self.axes[self.fig_plotted])
@@ -391,6 +392,7 @@ class GatherMixin:
         self.progressBar.close()
         self.fig_plotted = 0
         self.fig_plotted_D = 0
+        self.highlightPlotted()
 # Plot picks
         self.picksPlot(self.figs[self.fig_plotted],
                        self.axes[self.fig_plotted])
@@ -555,6 +557,7 @@ class GatherMixin:
         self.addMPL(self.figs[isht])
         self.fig_plotted = 0
         self.fig_plotted_S = 0
+        self.highlightPlotted()
 # Plot picks
         self.picksPlot(self.figs[self.fig_plotted],
                        self.axes[self.fig_plotted])
@@ -769,6 +772,7 @@ class GatherMixin:
         self.addMPL(self.figs[isht])
         self.fig_plotted = 0
         self.fig_plotted_F = 0
+        self.highlightPlotted()
 # Plot picks
         self.picksPlot(self.figs[self.fig_plotted],
                        self.axes[self.fig_plotted])

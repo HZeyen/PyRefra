@@ -7,6 +7,7 @@ Contains the following Class:
 """
 
 from matplotlib.figure import Figure
+from .canvas_manager import clear_figure
 
 
 class ZoomMixin:
@@ -136,7 +137,7 @@ class ZoomMixin:
 # remove actual window
         self.rmMPL()
 # Remove actual Figure
-        self.figs[self.fig_plotted].clear()
+        clear_figure(self.figs[self.fig_plotted])
 # create new Figure
         self.figs[self.fig_plotted] = Figure()
 # add axes to Figure

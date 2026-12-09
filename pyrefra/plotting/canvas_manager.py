@@ -126,6 +126,21 @@ class newWindow(QWidget):
         self.layout.addWidget(self.toolbar)
 
 
+# Gather plotted in the central window, in the list on the right side
+PLOTTED_COLOR = "#1f4e9c"
+
+
+def clear_figure(fig):
+    """
+    Figure.clear() without updating the tool bar of its canvas: the tool bar
+    of an earlier canvas of the Figure may have been deleted by Qt already.
+    """
+    canvas = getattr(fig, "canvas", None)
+    if canvas is not None and getattr(canvas, "toolbar", None) is not None:
+        canvas.toolbar = None
+    fig.clear()
+
+
 class CoordToolbar(NavigationToolbar):
     """
     Matplotlib tool bar of the seismogram that writes the cursor position
@@ -197,6 +212,11 @@ class CanvasMixin:
         if self.canvas:
             self.mplvl.removeWidget(self.canvas)
             self.canvas.close()
+# The canvas stays attached to its Figure (kept in self.figs) while its tool
+# bar is deleted below: forget the tool bar, else a later Figure.clear()
+# updates the deleted tool bar ("wrapped C/C++ object of type QAction has
+# been deleted", crash when coming back to that gather)
+            self.canvas.toolbar = None
         if getattr(self, "toolbar_row", None) is not None:
             self._removeToolbarRow()
         elif self.toolbar:
@@ -366,7 +386,7 @@ class CanvasMixin:
 # remove actual window
         self.rmMPL()
 # remove actual Figure
-        self.figs[self.fig_plotted].clear()
+        clear_figure(self.figs[self.fig_plotted])
 # create new Figure
         self.figs[self.fig_plotted] = Figure()
 # add axes to Figure
@@ -399,7 +419,36 @@ class CanvasMixin:
             self.picksPlot(self.figs[self.fig_plotted],
                            self.axes[self.fig_plotted])
             self.updateTraceTable()
+        self.highlightPlotted()
         self.main.function = "main"
+
+    def highlightPlotted(self):
+        """
+        Mark the gather plotted in the central window in the list on the
+        right side: selected, bold, in a solid colour that stays visible when
+        the list does not have the focus, and scrolled into view.
+        """
+        lst = getattr(self, "mplfigs", None)
+        if lst is None or not lst.count():
+            return
+        if not getattr(self, "_list_styled", False):
+            lst.setStyleSheet(
+                "QListWidget::item:selected, "
+                "QListWidget::item:selected:!active "
+                f"{{ background: {PLOTTED_COLOR}; color: white; }}")
+            self._list_styled = True
+        row = int(getattr(self, "fig_plotted", 0))
+        if not 0 <= row < lst.count():
+            return
+        for i in range(lst.count()):
+            item = lst.item(i)
+            font = item.font()
+            font.setBold(i == row)
+            item.setFont(font)
+        lst.blockSignals(True)
+        lst.setCurrentRow(row)
+        lst.blockSignals(False)
+        lst.scrollToItem(lst.item(row))
 
     def setHelp(self, text):
         """

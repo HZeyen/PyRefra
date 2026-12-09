@@ -249,6 +249,10 @@ class CanvasMixin:
             controls = QtWidgets.QWidget()
             lay = QtWidgets.QHBoxLayout(controls)
             lay.setContentsMargins(0, 0, 0, 0)
+            if hasattr(self, "timeWindowBox"):
+                lay.addWidget(QtWidgets.QLabel("Time window:"))
+                lay.addWidget(self.timeWindowBox())
+                lay.addSpacing(12)
             lay.addWidget(self.traceNormBox())
             reset = QtWidgets.QPushButton("reset Ctrl+wheel gains")
             reset.setFocusPolicy(QtCore.Qt.NoFocus)

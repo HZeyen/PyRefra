@@ -176,6 +176,8 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
         self.sxmin = self.traces.off_min*1
         self.time = self.data.t0 + self.data.dt*np.arange(self.data.nsamp)
         self.addZoom(self.sxmin, self.sxmax, 0, self.nt_mx-1)
+# Time window of the display (end time; DEFAULT_TIME_WINDOW in zoom.py)
+        self.initTimeWindow()
 # Set texts printed at bottom of sceen as help for different actions
         self.main_text = "Main module: on right window choose data set to be "\
             + "plotted, Numpad+/Numpad- to change amplitudes; "\

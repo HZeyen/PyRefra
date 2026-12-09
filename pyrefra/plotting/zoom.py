@@ -7,11 +7,78 @@ Contains the following Class:
 """
 
 from matplotlib.figure import Figure
+from PyQt5 import QtCore, QtWidgets
 from .canvas_manager import clear_figure
+
+# Time window of the seismograms: end time of the display (s), chosen in the
+# tool bar row among these presets. None: whole traces.
+TIME_WINDOW_CHOICES = tuple(round(0.2*k, 1) for k in range(1, 11))
+DEFAULT_TIME_WINDOW = None
 
 
 class ZoomMixin:
     """Zoom handling of the data window."""
+
+    def timeWindowSamples(self, tmax):
+        """Last sample displayed for the end time tmax (None: whole trace)."""
+        last = self.data.nsamp-1
+        if tmax is None:
+            return last
+        n = int(round((tmax-self.data.t0)/self.data.dt))
+        return min(max(n, 1), last)
+
+    def initTimeWindow(self):
+        """Apply DEFAULT_TIME_WINDOW to the initial zoom (start up)."""
+        self.time_window = DEFAULT_TIME_WINDOW
+        box = getattr(self, "time_window_box", None)
+        if box is not None:
+            box.blockSignals(True)
+            box.setCurrentIndex(max(box.findData(DEFAULT_TIME_WINDOW), 0))
+            box.blockSignals(False)
+        if DEFAULT_TIME_WINDOW is None:
+            return
+        n = self.timeWindowSamples(DEFAULT_TIME_WINDOW)
+        self.nt_mx = n
+        self.zooms[0][3] = n
+        self.time_plt_max = self.data.t0+n*self.data.dt
+
+    def setTimeWindow(self, tmax):
+        """
+        Show the traces from their start to tmax (s; None: whole traces).
+        Becomes the time range of the initial zoom (Home, zoom out), the
+        pan and zoom tools still work inside and outside of it.
+        """
+        self.time_window = tmax
+        n = self.timeWindowSamples(tmax)
+        self.zooms[0][2:4] = [0, n]
+        self.zooms[self.i_zooms][2:4] = [0, n]
+        self.nt_mn, self.nt_mx = 0, n
+        self.time_plt_min = self.data.t0
+        self.time_plt_max = self.data.t0+n*self.data.dt
+        self.drawNew(True)
+        self.setHelp(self.main_text)
+
+    def timeWindowBox(self):
+        """Combo box "Time window" of the tool bar row (created once)."""
+        box = getattr(self, "time_window_box", None)
+        if box is not None:
+            return box
+        box = QtWidgets.QComboBox()
+        box.setFocusPolicy(QtCore.Qt.NoFocus)
+        t_end = self.data.t0+(self.data.nsamp-1)*self.data.dt
+        box.addItem(f"whole trace ({t_end:.2f} s)", None)
+        for t in TIME_WINDOW_CHOICES:
+            if t < t_end:
+                box.addItem(f"up to {t:.1f} s", t)
+        idx = box.findData(getattr(self, "time_window", None))
+        box.setCurrentIndex(max(idx, 0))
+        box.setToolTip("Time window of the seismograms (end time). Home and "
+                       "zoom out come back to it;\nthe pan and zoom tools of "
+                       "the tool bar still work.")
+        box.currentIndexChanged.connect(
+            lambda i: self.setTimeWindow(box.itemData(i)))
+        self.time_window_box = box
+        return box
 
     def addZoom(self, xmin, xmax, nt_min, nt_max):
         """

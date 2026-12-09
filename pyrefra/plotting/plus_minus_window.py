@@ -24,6 +24,7 @@ import numpy as np
 from matplotlib import colormaps
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import ListedColormap, Normalize
+from matplotlib.lines import Line2D
 from matplotlib.patches import Polygon
 from PyQt5 import QtGui, QtWidgets
 
@@ -33,8 +34,13 @@ from .intercept_window import (HOVER_PIXELS, SECTION_TITLE, VELOCITY_CMAP,
                                InterceptTimesWindow)
 
 # Plus terms, minus terms (as the curves of the inversion results)
-TERM_COLORS = ("#2b5c8a", "#d9822b")
-TRIANGLE_COLOR = "#2b5c8a"
+# Shots by role: forward A (blue), reverse B (red), visible on the pale
+# first layer and on the dark second one
+ROLE_COLORS = {"A": "#1f4e9c", "B": "#c0392b"}
+ROLE_NAMES = {"A": "forward", "B": "reverse"}
+# Plus terms, minus terms: neither blue nor red (the shots)
+TERM_COLORS = ("#222222", "#7d3c98")
+TRIANGLE_COLOR = "#555555"
 
 
 class PairDialog(QtWidgets.QDialog):
@@ -148,6 +154,41 @@ class PlusMinusWindow(InterceptTimesWindow):
 
     def choose_shots(self):
         return self.choose_pair()
+
+    def set_shots(self, shots):
+        """Shots of the pair, coloured by role (not by position)."""
+        a, b = self.pair
+        self.shots = [a, b]
+        self.colors = {a: ROLE_COLORS["A"], b: ROLE_COLORS["B"]}
+        self.redraw(rescale=True)
+
+    def roles(self):
+        """[(role, shot)] of the pair."""
+        return [] if self.pair is None else list(zip("AB", self.pair))
+
+    def draw_picks(self):
+        super().draw_picks()
+        if self.pair is None:
+            return
+        ax = self.ax_data
+        if self.current is None:
+            ax.set_title("Picks: " + ", ".join(
+                f"{r} = shot {s+1} ({ROLE_NAMES[r]})"
+                for r, s in self.roles()), fontsize="medium")
+        handles = [Line2D([], [], marker="o", ls="-", color=ROLE_COLORS[r],
+                          label=f"{r}: shot {s+1}, {ROLE_NAMES[r]}")
+                   for r, s in self.roles()]
+        # bottom centre: below the refracted arrivals, between the shots
+        ax.legend(handles=handles, fontsize="x-small", loc="lower center")
+
+    def draw_surface(self, ax):
+        super().draw_surface(ax)
+        for r, s in self.roles():
+            ax.annotate(r, (self.picks[s]["x"], 0.), xytext=(0, 9),
+                        textcoords="offset points", ha="center",
+                        va="bottom", fontsize="small", fontweight="bold",
+                        color=ROLE_COLORS[r], annotation_clip=False,
+                        zorder=12)
 
     def pair_keys(self):
         a, b = self.pair

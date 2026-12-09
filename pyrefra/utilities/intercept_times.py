@@ -36,6 +36,8 @@ from datetime import datetime
 
 import numpy as np
 
+from ..version import APP_NAME
+
 MAX_LAYERS = 3
 
 
@@ -404,7 +406,7 @@ def direction_name(direction):
 
 def report(branches, picks):
     """Text of the interpretation, as written to file."""
-    lines = [f"PyRefra intercept-time interpretation, "
+    lines = [f"{APP_NAME} intercept-time interpretation, "
              f"{datetime.now():%Y-%m-%d %H:%M:%S}", ""]
     all_res = []
     xs = [x for p in picks.values() for x in p["rec_x"]] + \

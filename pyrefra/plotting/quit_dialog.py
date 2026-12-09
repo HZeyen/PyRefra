@@ -9,6 +9,8 @@ from datetime import datetime
 import numpy as np
 from PyQt5 import QtWidgets
 
+from ..version import APP_NAME
+
 
 def _stamp():
     return f"{datetime.now():%Y-%m-%d_%H-%M-%S}"
@@ -27,9 +29,10 @@ class QuitDialog(QtWidgets.QDialog):
     def __init__(self, options, parent=None):
         """options: list of (key, text, checked by default)."""
         super().__init__(parent)
-        self.setWindowTitle("Quit PyRefra")
+        self.setWindowTitle(f"Quit {APP_NAME}")
         lay = QtWidgets.QVBoxLayout(self)
-        head = QtWidgets.QLabel("<b>Are you sure you want to quit PyRefra?</b>")
+        head = QtWidgets.QLabel(
+            f"<b>Are you sure you want to quit {APP_NAME}?</b>")
         lay.addWidget(head)
         self.boxes = {}
         if options:

@@ -41,6 +41,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ..version import APP_NAME
+
 from .intercept_times import Section
 
 SOURCES = ("measured", "phantom", "line")
@@ -321,7 +323,7 @@ def plus_minus(branch_a, branch_b, picks_a, picks_b, tol=0.01,
 def report(res):
     """Text of a plus-minus interpretation, as written to file."""
     a, b = res.branch_a, res.branch_b
-    lines = ["PyRefra plus-minus interpretation (two layers)", "",
+    lines = [f"{APP_NAME} plus-minus interpretation (two layers)", "",
              f"Shot A: {a.shot+1} at x = {a.x_shot:.2f} m (towards +x)",
              f"Shot B: {b.shot+1} at x = {b.x_shot:.2f} m (towards -x)"]
     for role in ("A'", "B'"):

@@ -50,6 +50,7 @@ from .spectrum_tab import SpectrumTabMixin
 from .trace_table import TraceTableMixin
 from .view_state import ViewState, install_state_access
 from .zoom import ZoomMixin
+from ..version import APP_NAME
 
 # Font of all PyRefra graphs. DejaVu Sans Mono is shipped with matplotlib (same
 # look on every computer) and has a dotted zero, which avoids confusing 0 and O
@@ -120,7 +121,7 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
 # Picking progress (green bars) below and inside the list of gathers
         self.setupPickProgress()
 # Title of main window
-        self.setWindowTitle("Data window")
+        self.setWindowTitle(f"{APP_NAME} - Data window")
 # With several screens, place the window on the physically biggest one (size
 # in mm, not pixels); the later showMaximized() then maximizes it there
         screens = QtWidgets.QApplication.screens()

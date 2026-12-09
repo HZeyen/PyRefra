@@ -122,6 +122,20 @@ class Main(QtWidgets.QWidget):
 
     """
 
+    @property
+    def function(self):
+        """Action running ("main" if none), e.g. "manual_pick"."""
+        return self.__dict__.get("_function", "main")
+
+    @function.setter
+    def function(self, value):
+        self.__dict__["_function"] = value
+# Picking actions get the crosshair cursor on the seismogram. Before the
+# data window exists, self.window is still the QWidget method window()
+        window = self.__dict__.get("window")
+        if window is not None and hasattr(window, "updatePickCursor"):
+            window.updatePickCursor()
+
     def __init__(self, top, dir0=None):
         """
         Initialization of pyrefra Main class

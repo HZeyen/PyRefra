@@ -129,6 +129,39 @@ class newWindow(QWidget):
 # Gather plotted in the central window, in the list on the right side
 PLOTTED_COLOR = "#1f4e9c"
 
+# Cursor of the picking modes (manual, correlation, moving picks...): thin
+# crosshair, red with a white outline (visible on black and coloured
+# traces), open in the middle so that the picked point stays visible
+PICK_CURSOR_COLOR = "#d62728"
+PICK_CURSOR_SIZE = 41          # pixels (odd: the hot spot is the centre)
+PICK_CURSOR_GAP = 4            # half width of the open centre (pixels)
+_pick_cursor = None
+
+
+def pick_cursor():
+    """The crosshair cursor of the picking modes (created once)."""
+    global _pick_cursor
+    if _pick_cursor is not None:
+        return _pick_cursor
+    n, c, g = PICK_CURSOR_SIZE, PICK_CURSOR_SIZE // 2, PICK_CURSOR_GAP
+    pm = QtGui.QPixmap(n, n)
+    pm.fill(QtCore.Qt.transparent)
+    p = QtGui.QPainter(pm)
+    segments = [(0, c, c-g, c), (c+g, c, n-1, c),
+                (c, 0, c, c-g), (c, c+g, c, n-1)]
+    for color, width in (("white", 3), (PICK_CURSOR_COLOR, 1)):
+        pen = QtGui.QPen(QtGui.QColor(color), width)
+        pen.setCapStyle(QtCore.Qt.FlatCap)
+        p.setPen(pen)
+        for x0, y0, x1, y1 in segments:
+            p.drawLine(x0, y0, x1, y1)
+# Centre: one red point on white, the exact position of the pick
+    p.fillRect(c-1, c-1, 3, 3, QtGui.QColor("white"))
+    p.fillRect(c, c, 1, 1, QtGui.QColor(PICK_CURSOR_COLOR))
+    p.end()
+    _pick_cursor = QtGui.QCursor(pm, c, c)
+    return _pick_cursor
+
 
 def clear_figure(fig):
     """
@@ -168,6 +201,19 @@ class CanvasMixin:
             Is the actually used Figure
         """
         self.canvas = FigureCanvas(fig)
+# Crosshair cursor in the picking modes, also on a new canvas (redraws
+# during picking) and after matplotlib changed the cursor
+        self.canvas.mpl_connect("motion_notify_event",
+                                lambda event: self.updatePickCursor())
+# matplotlib sets its own cursor through canvas.set_cursor (tool bar modes,
+# arrow again after each draw): put the crosshair back while picking
+        mpl_set_cursor = self.canvas.set_cursor
+
+        def set_cursor(cursor):
+            mpl_set_cursor(cursor)
+            self.updatePickCursor()
+        self.canvas.set_cursor = set_cursor
+        self.updatePickCursor()
         self.hover_ann = None
         self.hover_bg = None
         self.canvas.mpl_connect("draw_event", self.hoverSaveBackground)
@@ -204,6 +250,26 @@ class CanvasMixin:
         if help_label is not None:
             self.mplvl.removeWidget(help_label)
             self.mplvl.addWidget(help_label)
+# The matplotlib tool bar resets the cursor of the canvas when it is created
+        self.updatePickCursor()
+
+    def isPickMode(self):
+        """True during an interactive picking action."""
+        main = getattr(self, "main", None)
+        return "pick" in str(getattr(main, "function", ""))
+
+    def updatePickCursor(self):
+        """Crosshair on the seismogram while picking, normal cursor else."""
+        canvas = getattr(self, "canvas", None)
+        if canvas is None:
+            return
+# The crosshair is the only bitmap cursor (matplotlib uses standard ones)
+        shown = canvas.cursor().shape() == QtCore.Qt.BitmapCursor
+        if self.isPickMode():
+            if not shown:
+                canvas.setCursor(pick_cursor())
+        elif shown:
+            canvas.unsetCursor()
 
     def rmMPL(self):
         """

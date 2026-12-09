@@ -1,0 +1,650 @@
+"""
+Window of menu Interpret > Intercept times.
+
+The measured picks of the chosen shots are plotted together as travel time
+against position (upper panel). For every shot and direction, a hodochrone is
+drawn by clicking its breakpoints: it starts at the shot, each segment must be
+faster than the one before (refractors get faster with depth) and runs away
+from the shot. The layer model below the shots (intercept-time method) is
+built live in the lower panel, and the misfit between the picks and the
+hodochrones is updated at every mouse move.
+
+Mouse and keys in the upper panel:
+    right click         menu: pick a hodochrone, validate, undo, delete...
+    left click          add a breakpoint to the hodochrone being drawn
+    Backspace           remove the last breakpoint
+    Enter               validate the hodochrone
+    Esc                 cancel the hodochrone
+"""
+
+import os
+from datetime import datetime
+
+import numpy as np
+from matplotlib import colormaps
+from matplotlib.backends.backend_qt5agg import (
+    FigureCanvasQTAgg as FigureCanvas,
+    NavigationToolbar2QT as NavigationToolbar)
+from matplotlib.cm import ScalarMappable
+from matplotlib.colors import ListedColormap, Normalize
+from matplotlib.figure import Figure
+from matplotlib.patches import Rectangle
+from PyQt5 import QtCore, QtGui, QtWidgets
+
+from ..utilities.intercept_times import (Branch, anchor_time, combined_misfit,
+                                         direction_name, directions, misfit,
+                                         report)
+
+# Colour of the curves being drawn, and of refused positions
+DRAW_COLOR = "black"
+REFUSED_COLOR = "#c0392b"
+# Width of the layer columns of the model, as fraction of the profile length
+COLUMN_WIDTH = 0.03
+# Colour scale of the layer velocities (shots use viridis)
+VELOCITY_CMAP = "YlOrBr"
+
+
+def _shot_colors(xs):
+    """Colour of every shot position: viridis from left to right."""
+    cmap = colormaps["viridis"]
+    xs = np.asarray(xs, dtype=float)
+    span = xs.max() - xs.min()
+    rel = (xs - xs.min()) / span if span > 0 else np.zeros_like(xs)
+    return [cmap(0.85 * r) for r in rel]
+
+
+def _shot_label(ns, p):
+    files = ", ".join(p["files"])
+    return (f"Shot {ns+1:>3}   x = {p['x']:8.2f} m   {len(p['t']):4d} picks"
+            + (f"   {files}" if files else ""))
+
+
+class ShotChoiceDialog(QtWidgets.QDialog):
+    """Check list of the shots whose picks are loaded."""
+
+    def __init__(self, picks, checked=None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Intercept times: shots to load")
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.addWidget(QtWidgets.QLabel(
+            "Shots with measured picks (file names of their SEG2 records).\n"
+            "Check the shots to interpret:"))
+        self.list = QtWidgets.QListWidget()
+        self.list.setFont(QtGui.QFontDatabase.systemFont(
+            QtGui.QFontDatabase.FixedFont))
+        for ns in sorted(picks, key=lambda n: (picks[n]["x"], n)):
+            item = QtWidgets.QListWidgetItem(_shot_label(ns, picks[ns]))
+            item.setData(QtCore.Qt.UserRole, ns)
+            item.setFlags(item.flags() | QtCore.Qt.ItemIsUserCheckable)
+            on = checked is None or ns in checked
+            item.setCheckState(QtCore.Qt.Checked if on else
+                               QtCore.Qt.Unchecked)
+            self.list.addItem(item)
+        self.list.setMinimumWidth(self.list.sizeHintForColumn(0) + 40)
+        self.list.setMinimumHeight(min(500, 22 * (len(picks) + 1)))
+        lay.addWidget(self.list)
+        row = QtWidgets.QHBoxLayout()
+        for text, state in (("All", QtCore.Qt.Checked),
+                            ("None", QtCore.Qt.Unchecked)):
+            b = QtWidgets.QPushButton(text)
+            b.clicked.connect(lambda _, s=state: self._set_all(s))
+            row.addWidget(b)
+        row.addStretch()
+        lay.addLayout(row)
+        box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok
+                                         | QtWidgets.QDialogButtonBox.Cancel)
+        box.accepted.connect(self.accept)
+        box.rejected.connect(self.reject)
+        self.ok_button = box.button(QtWidgets.QDialogButtonBox.Ok)
+        lay.addWidget(box)
+
+    def _set_all(self, state):
+        for i in range(self.list.count()):
+            self.list.item(i).setCheckState(state)
+
+    def selected(self):
+        return [self.list.item(i).data(QtCore.Qt.UserRole)
+                for i in range(self.list.count())
+                if self.list.item(i).checkState() == QtCore.Qt.Checked]
+
+
+class BranchDialog(QtWidgets.QDialog):
+    """Choice of the shot and direction of the hodochrone to pick."""
+
+    def __init__(self, picks, shots, tol, done, default=None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Pick a hodochrone")
+        self.picks = picks
+        self.tol = tol
+        self.done_dirs = done
+        form = QtWidgets.QFormLayout(self)
+        self.shot_box = QtWidgets.QComboBox()
+        for ns in shots:
+            self.shot_box.addItem(f"Shot {ns+1}   (x = {picks[ns]['x']:.2f} m)",
+                                  ns)
+        self.dir_box = QtWidgets.QComboBox()
+        self.t0_label = QtWidgets.QLabel()
+        form.addRow("Shot:", self.shot_box)
+        form.addRow("Direction:", self.dir_box)
+        form.addRow("Start point:", self.t0_label)
+        box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok
+                                         | QtWidgets.QDialogButtonBox.Cancel)
+        box.accepted.connect(self.accept)
+        box.rejected.connect(self.reject)
+        self.ok_button = box.button(QtWidgets.QDialogButtonBox.Ok)
+        form.addRow(box)
+        self.shot_box.currentIndexChanged.connect(self._shot_changed)
+        if default in shots:
+            self.shot_box.setCurrentIndex(shots.index(default))
+        self._shot_changed()
+
+    def _shot_changed(self):
+        ns = self.shot_box.currentData()
+        p = self.picks[ns]
+        self.dir_box.clear()
+        for d in directions(p["rec_x"], p["x"], self.tol):
+            text = direction_name(d)
+            if (ns, d) in self.done_dirs:
+                text += "   (redo)"
+            self.dir_box.addItem(text, d)
+        # Prefer a direction that is not interpreted yet
+        for i in range(self.dir_box.count()):
+            if (ns, self.dir_box.itemData(i)) not in self.done_dirs:
+                self.dir_box.setCurrentIndex(i)
+                break
+        t0 = anchor_time(p["rec_x"], p["t"], p["x"], self.tol)
+        at_shot = np.min(np.abs(p["rec_x"] - p["x"])) <= self.tol
+        src = "pick of the geophone at the shot" if at_shot else \
+            "no geophone pick at the shot: 0"
+        self.t0_label.setText(f"x = {p['x']:.2f} m, t0 = {t0:.4f} s ({src})")
+        self.ok_button.setEnabled(self.dir_box.count() > 0)
+
+    def choice(self):
+        return self.shot_box.currentData(), self.dir_box.currentData()
+
+
+class InterceptTimesWindow(QtWidgets.QWidget):
+    """Interactive intercept-time interpretation of the picks."""
+
+    def __init__(self, picks, dx=1., parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Interpret: intercept times")
+        self.picks = picks
+        self.tol = 0.25 * dx if dx and dx > 0 else 0.01
+        self.shots = []
+        self.branches = {}
+        self.current = None
+        self.replaced = None
+        self.cursor = None
+        self.colors = {}
+        self.data_artists = []
+        self.message = ""
+
+        self.fig = Figure()
+        self.canvas = FigureCanvas(self.fig)
+        self.canvas.setFocusPolicy(QtCore.Qt.ClickFocus)
+        self.toolbar = NavigationToolbar(self.canvas, self)
+        gs = self.fig.add_gridspec(2, 2, height_ratios=(3, 2),
+                                   width_ratios=(1, 0.02), hspace=0.1,
+                                   wspace=0.02, left=0.09, right=0.92,
+                                   top=0.95, bottom=0.08)
+        self.ax_data = self.fig.add_subplot(gs[0, 0])
+        self.ax_model = self.fig.add_subplot(gs[1, 0], sharex=self.ax_data)
+        self.cax = self.fig.add_subplot(gs[1, 1])
+
+        self.status = QtWidgets.QLabel()
+        self.status.setWordWrap(True)
+        self.summary = QtWidgets.QPlainTextEdit()
+        self.summary.setReadOnly(True)
+        self.summary.setFont(QtGui.QFontDatabase.systemFont(
+            QtGui.QFontDatabase.FixedFont))
+        self.summary.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
+
+        buttons = QtWidgets.QHBoxLayout()
+        for text, slot in (("Choose shots...", self.choose_shots),
+                           ("Pick hodochrone...", self.ask_branch),
+                           ("Save...", self.save)):
+            b = QtWidgets.QPushButton(text)
+            b.clicked.connect(lambda _, f=slot: f())
+            buttons.addWidget(b)
+        side = QtWidgets.QVBoxLayout()
+        side.addLayout(buttons)
+        side.addWidget(QtWidgets.QLabel("Model and misfit:"))
+        side.addWidget(self.summary)
+        side_w = QtWidgets.QWidget()
+        side_w.setLayout(side)
+        side_w.setMinimumWidth(380)
+
+        left = QtWidgets.QVBoxLayout()
+        left.addWidget(self.canvas, 1)
+        left.addWidget(self.toolbar)
+        left.addWidget(self.status)
+        left_w = QtWidgets.QWidget()
+        left_w.setLayout(left)
+        split = QtWidgets.QSplitter()
+        split.addWidget(left_w)
+        split.addWidget(side_w)
+        split.setStretchFactor(0, 1)
+        split.setSizes([1100, 400])
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.addWidget(split)
+        self.resize(1500, 950)
+
+        self.canvas.mpl_connect("button_press_event", self.on_press)
+        self.canvas.mpl_connect("motion_notify_event", self.on_move)
+        self.canvas.mpl_connect("key_press_event", self.on_key)
+
+# Shots and branches ----------------------------------------------------------
+
+    def choose_shots(self):
+        """Ask which shots to load. Returns False if cancelled."""
+        if self.current is not None:
+            self.cancel_branch()
+        dlg = ShotChoiceDialog(self.picks, self.shots or None, self)
+        if not dlg.exec_():
+            return False
+        chosen = dlg.selected()
+        if not chosen:
+            return False
+        self.set_shots(chosen)
+        return True
+
+    def set_shots(self, shots):
+        self.shots = sorted(shots, key=lambda n: (self.picks[n]["x"], n))
+        xs = [self.picks[n]["x"] for n in self.shots]
+        self.colors = dict(zip(self.shots, _shot_colors(xs)))
+        self.redraw(rescale=True)
+
+    def shown_branches(self):
+        return [b for k, b in sorted(self.branches.items(),
+                                     key=lambda kv: (self.picks[kv[0][0]]["x"],
+                                                     -kv[0][1]))
+                if k[0] in self.shots]
+
+    def ask_branch(self, x=None):
+        """Popup choosing shot and direction, then start drawing."""
+        if not self.shots:
+            return
+        if self.current is not None:
+            self.cancel_branch()
+        default = None
+        if x is not None:
+            default = min(self.shots, key=lambda n: abs(self.picks[n]["x"]
+                                                        - x))
+        else:
+            for n in self.shots:
+                if any((n, d) not in self.branches for d in directions(
+                        self.picks[n]["rec_x"], self.picks[n]["x"],
+                        self.tol)):
+                    default = n
+                    break
+        dlg = BranchDialog(self.picks, self.shots, self.tol,
+                           set(self.branches), default, self)
+        if dlg.exec_():
+            self.start_branch(*dlg.choice())
+
+    def start_branch(self, shot, direction):
+        p = self.picks[shot]
+        t0 = anchor_time(p["rec_x"], p["t"], p["x"], self.tol)
+        self.replaced = self.branches.pop((shot, direction), None)
+        self.current = Branch(shot, p["x"], direction, t0)
+        self.cursor = None
+        self.message = ""
+        self.canvas.setFocus()
+        self.redraw()
+
+    def click(self, x, t):
+        """Add a breakpoint to the branch being drawn."""
+        if self.current is None:
+            return False
+        reason = self.current.add_point(x, t)
+        self.message = "" if reason is None else f"Point refused: {reason}."
+        self.redraw()
+        return reason is None
+
+    def undo_point(self):
+        if self.current is not None:
+            self.current.remove_point()
+            self.message = ""
+            self.redraw()
+
+    def validate(self):
+        if self.current is None:
+            return
+        if self.current.n_segments < 1:
+            self.message = "Click at least one point before validating."
+            self.update_status()
+            return
+        b = self.current
+        self.branches[(b.shot, b.direction)] = b
+        self.current = None
+        self.replaced = None
+        self.cursor = None
+        self.message = (f"Hodochrone of shot {b.shot+1} "
+                        f"{direction_name(b.direction)} validated.")
+        self.redraw()
+
+    def cancel_branch(self):
+        if self.current is None:
+            return
+        if self.replaced is not None:
+            b = self.replaced
+            self.branches[(b.shot, b.direction)] = b
+        self.current = None
+        self.replaced = None
+        self.cursor = None
+        self.message = "Hodochrone cancelled."
+        self.redraw()
+
+    def delete_branch(self, key):
+        self.branches.pop(key, None)
+        self.redraw()
+
+# Events ----------------------------------------------------------------------
+
+    def on_press(self, event):
+        if self.toolbar.mode:
+            return
+        if event.button == 3:
+            self.context_menu(event)
+        elif (event.button == 1 and event.inaxes is self.ax_data
+              and self.current is not None):
+            self.click(event.xdata, event.ydata)
+
+    def on_move(self, event):
+        if self.current is None:
+            return
+        if event.inaxes is self.ax_data:
+            self.cursor = (event.xdata, event.ydata)
+        else:
+            self.cursor = None
+        self.draw_current()
+        self.update_summary()
+        self.canvas.draw_idle()
+
+    def on_key(self, event):
+        if self.current is None:
+            return
+        if event.key == "backspace":
+            self.undo_point()
+        elif event.key == "escape":
+            self.cancel_branch()
+        elif event.key == "enter":
+            self.validate()
+
+    def context_menu(self, event):
+        menu = QtWidgets.QMenu(self)
+        if self.current is not None:
+            menu.addAction("OK: validate this hodochrone (Enter)",
+                           self.validate)
+            act = menu.addAction("Remove last point (Backspace)",
+                                 self.undo_point)
+            act.setEnabled(self.current.n_segments > 0)
+            menu.addAction("Cancel this hodochrone (Esc)", self.cancel_branch)
+        else:
+            menu.addAction("Pick a hodochrone...",
+                           lambda: self.ask_branch(event.xdata))
+            if self.shown_branches():
+                sub = menu.addMenu("Delete hodochrone")
+                for b in self.shown_branches():
+                    key = (b.shot, b.direction)
+                    sub.addAction(f"Shot {b.shot+1} "
+                                  f"{direction_name(b.direction)}",
+                                  lambda k=key: self.delete_branch(k))
+            menu.addSeparator()
+            menu.addAction("Choose shots...", self.choose_shots)
+            menu.addAction("Save interpretation...", self.save)
+        menu.exec_(QtGui.QCursor.pos())
+
+# Drawing ---------------------------------------------------------------------
+
+    def redraw(self, rescale=False):
+        if rescale or not self.ax_data.has_data():
+            xlim = ylim = None
+        else:
+            xlim = self.ax_data.get_xlim()
+            ylim = self.ax_data.get_ylim()
+        self.ax_data.clear()
+        self.ax_model.clear()
+        self.cax.clear()
+        self.draw_picks()
+        for b in self.shown_branches():
+            self.draw_branch(self.ax_data, b, self.colors[b.shot], lw=2.)
+        self.current_artists = None
+        self.draw_current()
+        if xlim is not None:
+            self.ax_data.set_xlim(xlim)
+            self.ax_data.set_ylim(ylim)
+        self.draw_model()
+        self.update_summary()
+        self.canvas.draw_idle()
+
+    def draw_picks(self):
+        ax = self.ax_data
+        active = None if self.current is None else self.current.shot
+        for ns in self.shots:
+            p = self.picks[ns]
+            alpha = 1. if active in (None, ns) else 0.2
+            ax.plot(p["rec_x"], p["t"], "o", ms=3.5, color=self.colors[ns],
+                    alpha=alpha, zorder=2)
+            ax.plot([p["x"]], [anchor_time(p["rec_x"], p["t"], p["x"],
+                                           self.tol)],
+                    "*", ms=11, color=self.colors[ns], mec="k", mew=0.5,
+                    alpha=alpha, zorder=4)
+        ax.set_ylabel("t (s)")
+        ax.tick_params(labelbottom=False)
+        ax.grid(alpha=0.3)
+        title = "Picks of the chosen shots (stars: shots)"
+        if self.current is not None:
+            title = (f"Drawing shot {self.current.shot+1} "
+                     f"{direction_name(self.current.direction)}")
+        ax.set_title(title, fontsize="medium")
+
+    def _extension(self, b):
+        """End of the dotted extension of a branch: farthest pick."""
+        p = self.picks[b.shot]
+        off = b.offsets(p["rec_x"])
+        far = p["rec_x"][off > 0]
+        if not len(far):
+            return None
+        return far.max() if b.direction > 0 else far.min()
+
+    def draw_branch(self, ax, b, color, lw=2., labels=True):
+        pts = np.array(b.points)
+        arts = ax.plot(pts[:, 0], pts[:, 1], "-", color=color, lw=lw,
+                       zorder=5)
+        arts += ax.plot(pts[1:, 0], pts[1:, 1], "s", ms=5, color=color,
+                        mec="k", mew=0.5, zorder=6)
+        end = self._extension(b)
+        if end is not None and b.n_segments and \
+                b.direction * (end - pts[-1, 0]) > 0:
+            arts += ax.plot([pts[-1, 0], end],
+                            [pts[-1, 1], b.predict(np.array([end]))[0]],
+                            ":", color=color, lw=lw * 0.75, zorder=5)
+        if labels:
+            for k, lay in enumerate(b.model()):
+                xm = 0.5 * (pts[k, 0] + pts[k + 1, 0])
+                tm = 0.5 * (pts[k, 1] + pts[k + 1, 1])
+                arts.append(ax.annotate(
+                    f"L{k+1}: {lay['velocity']:.0f} m/s", (xm, tm),
+                    xytext=(0, 6), textcoords="offset points",
+                    ha="center", fontsize="small", color="k",
+                    bbox={"boxstyle": "round,pad=0.15", "fc": "white",
+                          "ec": color, "alpha": 0.8}, zorder=7))
+        return arts
+
+    def draw_current(self):
+        for a in getattr(self, "current_artists", None) or []:
+            a.remove()
+        self.current_artists = []
+        b = self.current
+        if b is None:
+            return
+        self.current_artists = self.draw_branch(self.ax_data, b, DRAW_COLOR,
+                                                lw=2.)
+        if self.cursor is not None:
+            x, t = self.cursor
+            refused = b.check_point(x, t)
+            color = DRAW_COLOR if refused is None else REFUSED_COLOR
+            x0, t0 = b.points[-1]
+            self.current_artists += self.ax_data.plot(
+                [x0, x], [t0, t], "--", color=color, lw=1.5, zorder=6)
+            if refused is None:
+                slow = (t - t0) / (b.direction * (x - x0))
+                text = f"L{b.n_segments+1}: {1/slow:.0f} m/s"
+            else:
+                text = refused
+            right = x > np.mean(self.ax_data.get_xlim())
+            self.current_artists.append(self.ax_data.annotate(
+                text, (x, t), xytext=(-8 if right else 8, -14),
+                textcoords="offset points", ha="right" if right else "left",
+                fontsize="small", color=color, zorder=8))
+
+    def draw_model(self):
+        ax = self.ax_model
+        ax.set_xlabel("x (m)")
+        ax.set_ylabel("depth (m)")
+        ax.grid(alpha=0.3)
+        ax.set_title("Layers below the shots (apparent velocities)",
+                     fontsize="medium")
+        branches = self.shown_branches()
+        if self.current is not None and self.current.n_segments:
+            branches = branches + [self.current]
+        xs = [self.picks[n]["x"] for n in self.shots] or [0., 1.]
+        all_x = np.concatenate([self.picks[n]["rec_x"] for n in self.shots]
+                               + [np.array(xs)])
+        width = COLUMN_WIDTH * max(all_x.max() - all_x.min(), 1.)
+        models = [(b, b.model()) for b in branches]
+        vels = [lay["velocity"] for _, m in models for lay in m]
+        bottoms = [lay["top"] + lay["thickness"] for _, m in models
+                   for lay in m if lay["thickness"] is not None
+                   and np.isfinite(lay["thickness"])]
+        zmax = max(max(bottoms, default=0.) * 1.4, 1.)
+        if not vels:
+            ax.set_ylim(zmax, 0)
+            ax.text(0.5, 0.5, "Validated hodochrones build the model here",
+                    transform=ax.transAxes, ha="center", va="center",
+                    color="0.4")
+            self.cax.set_visible(False)
+            return
+        norm = Normalize(min(vels), max(vels) if max(vels) > min(vels)
+                         else min(vels) + 1)
+        # without the palest colours, invisible on white
+        cmap = ListedColormap(colormaps[VELOCITY_CMAP](
+            np.linspace(0.15, 1., 256)))
+        interfaces = {}
+        for b, layers in models:
+            x0 = b.x_shot if b.direction > 0 else b.x_shot - width
+            edge = "k" if b is self.current else "none"
+            for k, lay in enumerate(layers):
+                top = lay["top"]
+                h = lay["thickness"]
+                bot = zmax if h is None else top + h
+                if not (np.isfinite(top) and np.isfinite(bot)) or bot <= top:
+                    continue
+                ax.add_patch(Rectangle((x0, top), width, bot - top,
+                                       fc=cmap(norm(lay["velocity"])),
+                                       ec=edge, lw=0.8, zorder=3))
+                if k > 0:
+                    interfaces.setdefault(k, []).append(
+                        (x0 + 0.5 * width, top))
+        for k, pts in interfaces.items():
+            pts.sort()
+            if len(pts) > 1:
+                ax.plot(*zip(*pts), "--", color="0.25", lw=1., zorder=4)
+            ax.plot(*zip(*pts), "o", ms=3, color="0.25", zorder=4)
+        for n in self.shots:
+            ax.axvline(self.picks[n]["x"], color=self.colors[n], lw=0.6,
+                       alpha=0.5, zorder=1)
+        ax.set_ylim(zmax, 0)
+        self.cax.set_visible(True)
+        sm = ScalarMappable(norm, cmap)
+        sm.set_array([])
+        self.fig.colorbar(sm, cax=self.cax, label="velocity (m/s)")
+
+# Texts -----------------------------------------------------------------------
+
+    def update_status(self):
+        if self.current is None:
+            text = ("Right click > Pick a hodochrone... (or the button) to "
+                    "interpret a shot. Right click also deletes or saves.")
+        else:
+            b = self.current
+            side = "right" if b.direction > 0 else "left"
+            text = (f"Shot {b.shot+1}: left click the breakpoints towards "
+                    f"the {side}; every segment is a deeper, faster layer "
+                    f"(now {b.n_segments} layer(s)). Backspace: remove last "
+                    "point - Enter or right click > OK: validate - Esc: "
+                    "cancel.")
+        if self.message:
+            text += "\n" + self.message
+        self.status.setText(text)
+
+    def update_summary(self):
+        self.update_status()
+        lines = []
+        residuals = []
+        for b in self.shown_branches():
+            res = self._branch_text(b, lines)
+            residuals.append(res)
+        mae, rms, n = combined_misfit(residuals)
+        lines.append(f"ALL VALIDATED: {n} picks  MAE {mae*1000:6.2f} ms  "
+                     f"RMS {rms*1000:6.2f} ms")
+        if self.current is not None:
+            lines.append("")
+            lines.append("BEING DRAWN" + (" (with the cursor point)"
+                                         if self.cursor else "") + ":")
+            b = self.current
+            if self.cursor is not None and b.check_point(*self.cursor) is None:
+                b = Branch(b.shot, b.x_shot, b.direction, b.t0,
+                           list(b.points) + [tuple(self.cursor)])
+            residuals.append(self._branch_text(b, lines))
+            mae, rms, n = combined_misfit(residuals)
+            lines.append(f"ALL + DRAWN: {n} picks  MAE {mae*1000:6.2f} ms  "
+                         f"RMS {rms*1000:6.2f} ms")
+        self.summary.setPlainText("\n".join(lines))
+
+    def _branch_text(self, b, lines):
+        p = self.picks[b.shot]
+        res, mae, rms = misfit(b, p["rec_x"], p["t"])
+        lines.append(f"Shot {b.shot+1} x={b.x_shot:.1f} m "
+                     f"{'+x' if b.direction > 0 else '-x'}: "
+                     f"{len(res)} picks MAE {mae*1000:.2f} ms "
+                     f"RMS {rms*1000:.2f} ms")
+        for k, lay in enumerate(b.model()):
+            th = lay["thickness"]
+            if th is None:
+                th_txt = ""
+            elif np.isfinite(th) and th > 0:
+                th_txt = f"  h {th:6.2f} m"
+            else:
+                th_txt = "  h  ???  (check breakpoints)"
+            lines.append(f"  L{k+1} v {lay['velocity']:6.0f} m/s  "
+                         f"top {lay['top']:6.2f} m{th_txt}")
+        lines.append("")
+        return res
+
+# Output ----------------------------------------------------------------------
+
+    def save(self, fname=None):
+        """Write the interpretation (text) and the figure (png)."""
+        branches = self.shown_branches()
+        if not branches:
+            QtWidgets.QMessageBox.information(
+                self, "Intercept times", "No validated hodochrone to save.")
+            return None
+        if fname is None:
+            default = f"intercept_times_{datetime.now():%Y-%m-%d_%H-%M-%S}" \
+                ".txt"
+            fname, _ = QtWidgets.QFileDialog.getSaveFileName(
+                self, "Save interpretation", os.path.join(os.getcwd(),
+                                                          default),
+                "Text files (*.txt)")
+            if not fname:
+                return None
+        with open(fname, "w") as fo:
+            fo.write(report(branches, self.picks))
+        self.fig.savefig(os.path.splitext(fname)[0] + ".png", dpi=150)
+        self.message = f"Saved {fname} and the figure (.png)."
+        self.update_status()
+        return fname

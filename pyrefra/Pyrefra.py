@@ -209,6 +209,18 @@ class Main(QtWidgets.QWidget):
             self.window.PlotCalculatedTimes.setEnabled(True)
         self.window.StorePicks.triggered.connect(self.traces.storePicks)
         self.window.StoreGimli.triggered.connect(self.traces.saveGimli)
+# Menu Interpret, after menu Picking
+        self.window.interpretMenu = QtWidgets.QMenu("Interpret",
+                                                    self.window.menubar)
+        self.window.menubar.insertMenu(self.window.Filter.menuAction(),
+                                       self.window.interpretMenu)
+        self.window.InterceptTimes = self.window.interpretMenu.addAction(
+            "Intercept times")
+        self.window.InterceptTimes.setToolTip(
+            "Draw the hodochrones of chosen shots on their picks and build "
+            "the layers below the shots (intercept-time method)")
+        self.window.InterceptTimes.triggered.connect(
+            self.utilities.interceptTimes)
 # Actions for menu Filter
         self.window.FrequencyFilter.triggered.connect(self.utilities.filterAll)
         self.window.FiltTrace.triggered.connect(self.utilities.filterTrace)

@@ -32,6 +32,8 @@ from sklearn.linear_model import LinearRegression
 
 from . import constraints
 from .smooth_rays import smooth_ray_paths
+from .intercept_times import shot_picks
+from ..plotting.intercept_window import InterceptTimesWindow
 from ..plotting.refraPlot import newWindow
 from ..plotting.band_select import select_band
 from ..plotting.inversion_results import (InversionProgress,
@@ -434,6 +436,24 @@ class Utilities:
         min_pos = pos[sig < 0]
         del pos, val, sig, positions, signs, values
         return max_pos, max_val, min_pos, min_val
+
+    def interceptTimes(self):
+        """
+        Menu Interpret > Intercept times: choose shots, draw their
+        hodochrones on the picks and build the layer model below the shots.
+        """
+        picks = shot_picks(self.traces, self.geom, self.files)
+        if not picks:
+            _ = QtWidgets.QMessageBox.warning(
+                None, "Intercept times",
+                "No measured picks: pick first arrivals before interpreting.",
+                QtWidgets.QMessageBox.Ok)
+            return
+        win = InterceptTimesWindow(picks, dx=self.geom.dx_geo)
+        if not win.choose_shots():
+            return
+        self.w_intercept = win
+        win.show()
 
     def tauP(self):
         """

@@ -73,6 +73,7 @@ from .data.auto_geometry import create_geometry_files
 from .data.traces import Traces
 from .utilities.utilities import Utilities
 from .plotting.refraPlot import Window
+from .plotting.render import TRACE_STYLE
 
 # # The next two lines may have to be modified:
 # #  SYS_PATH is the folder where all python program files are located
@@ -177,6 +178,17 @@ class Main(QtWidgets.QWidget):
         self.window.t_Gain.triggered.connect(self.window.tGain)
         self.window.d_Gain.triggered.connect(self.window.dGain)
         self.window.Agc.triggered.connect(self.window.AGC)
+# Trace style: coloured traces, or thin black traces filled black (Sardine)
+        self.window.trace_style = TRACE_STYLE
+        self.window.plotMenu.addSeparator()
+        self.window.BlackTraces = self.window.plotMenu.addAction(
+            "Black traces (Sardine style)")
+        self.window.BlackTraces.setCheckable(True)
+        self.window.BlackTraces.setChecked(TRACE_STYLE == "black")
+        self.window.BlackTraces.setToolTip(
+            "Thin black traces with the positive part filled black; "
+            "unchecked: coloured traces")
+        self.window.BlackTraces.toggled.connect(self.window.setTraceStyle)
 # Actions for menu Utilities
         self.window.PModel.triggered.connect(self.utilities.pModel)
         self.window.SModel.triggered.connect(self.utilities.sModel)

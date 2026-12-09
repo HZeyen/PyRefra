@@ -280,6 +280,12 @@ class CanvasMixin:
         self.drawNew(True)
         self.setHelp(self.main_text)
 
+    def setTraceStyle(self, black):
+        """Black traces, Sardine style (checked) or coloured traces."""
+        self.trace_style = "black" if black else "colors"
+        self.drawNew(True)
+        self.setHelp(self.main_text)
+
     def syncTraceNorm(self):
         """Show the actual value of trace_norm in the check box."""
         box = getattr(self, "trace_norm_box", None)

@@ -15,7 +15,9 @@ from .canvas_manager import fit_seismogram_margins
 # Style of the seismic traces:
 #   "colors": traces cycle through the Tableau colours, default line width
 #   "black":  thin black lines (0.5 pt), positive part filled black
-# The default may be changed with the environment variable PYREFRA_TRACE_STYLE
+# Menu Display > "Black traces (Sardine style)" switches between both; its
+# state at start may be changed with the environment variable
+# PYREFRA_TRACE_STYLE
 TRACE_STYLE = os.environ.get("PYREFRA_TRACE_STYLE", "colors").lower()
 BLACK_WIDTH = 0.5
 
@@ -248,6 +250,7 @@ class RenderMixin:
             gains = np.ones(ntrace)
             if x_pos is getattr(self, "x", None):
                 gains = self.gatherGains(ntrace)
+            black = getattr(self, "trace_style", TRACE_STYLE) == "black"
             for i in traces:
                 if np.isclose(dmax[i], 0.):
                     continue
@@ -256,7 +259,7 @@ class RenderMixin:
                 dd[dd < -dx] = -dx
                 x = np.array(x_pos[i]+dd)
                 x = np.clip(x, xmin, xmax)
-                if TRACE_STYLE == "black":
+                if black:
                     color = "black"
                     ax.plot(x, time[nt_min:nt_max], color=color,
                             linewidth=BLACK_WIDTH)
@@ -269,7 +272,7 @@ class RenderMixin:
                 self.line_colors.append(color)
                 if fill:
                     nulls = np.ones_like(t)*x_pos[i]
-                    if TRACE_STYLE == "black":
+                    if black:
                         ax.fill_betweenx(t, nulls, x, where=nulls <= x,
                                          color=color, linewidth=0)
                     else:

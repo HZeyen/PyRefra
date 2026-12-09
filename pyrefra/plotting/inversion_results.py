@@ -50,6 +50,9 @@ DATA_MARGINS = {"left": 70., "right": 175., "top": 50., "bottom": 46.,
                 "gap": 46., "cbar_pad": 8., "cbar_width": 14.}
 # Relative heights of the three panels of the data page
 DATA_HEIGHTS = (1.7, 1.2, 1.)
+# Colours of the curves (blue of the start screen, orange): sober and
+# distinguishable for colour-blind readers
+SERIES_COLORS = ("#2b5c8a", "#d9822b")
 
 
 @dataclass
@@ -510,7 +513,8 @@ class InversionResultsWindow(QtWidgets.QWidget):
         label = ("log10(ray length per area [m/m²])" if self.density
                  else "log10(ray length [m])")
         cb = fig.colorbar(pc_cov, cax=self.model_caxes[2], label=label)
-        self.cut_line = cb.ax.axhline(self.cutoff(), color="tab:blue", lw=2)
+        self.cut_line = cb.ax.axhline(self.cutoff(), color=SERIES_COLORS[0],
+                                      lw=2)
         if res.title:
             fig.suptitle(res.title, fontsize=14, fontweight="bold",
                          y=0.995, va="top")
@@ -651,9 +655,10 @@ class InversionResultsWindow(QtWidgets.QWidget):
 # the misfit after each iteration: the x-axis starts at iteration 1
         if len(hist) > 1:
             it = np.arange(1, len(hist))
-            ax.semilogy(it, hist[1:], "o-", color="tab:blue")
+            ax.semilogy(it, hist[1:], "o-", color=SERIES_COLORS[0], lw=1.6,
+                        ms=6)
             ax.set_xlim(0.5, max(len(hist)-0.5, 1.5))
-        ax.axhline(1., color="tab:green", ls="--", lw=1.2,
+        ax.axhline(1., color="0.35", ls="--", lw=1.2,
                    label="$\\chi^2$ = 1: fit within the pick uncertainties")
         ax.xaxis.set_major_locator(MaxNLocator(integer=True))
         ax.grid(True, which="major", color="0.6")
@@ -692,6 +697,7 @@ class InversionResultsWindow(QtWidgets.QWidget):
         ax_a = fig.add_subplot(3, 1, 3, sharex=ax_h)
         self.data_axes = (ax_h, ax_m, ax_a)
         self.data_cax = fig.add_axes([0.9, 0.4, 0.01, 0.2])
+        self.shot_cax = fig.add_axes([0.9, 0.7, 0.01, 0.2])
         sx = np.asarray(res.shot_x, dtype=float)
         gx = np.asarray(res.rec_x, dtype=float)
         tobs = np.asarray(res.t_obs, dtype=float)
@@ -702,38 +708,39 @@ class InversionResultsWindow(QtWidgets.QWidget):
 # Travel time curves: observed (dots) and calculated (lines), one colour per
 # shot. The calculated curve starts at t = 0 at the shot position (there is
 # usually no receiver exactly there).
+# The colour of a shot gives its position (continuous colour scale with a
+# colour bar), so that neighbouring shots have similar colours
         shots = np.unique(sx)
-        cols = _cycle_colors(len(shots))
+        shot_norm = Normalize(shots.min(), shots.max()
+                              if shots.max() > shots.min() else shots.min()+1)
+        shot_cmap = _shot_cmap()
         self.shot_artists = {}
-        for i, s in enumerate(shots):
+        for s in shots:
+            col = shot_cmap(shot_norm(s))
             k = np.where(sx == s)[0]
             k = k[np.argsort(gx[k])]
-            n = self.shot_numbers.get(float(s))
-            short = f"{n}: {s:g} m" if n is not None else f"{s:g} m"
-            label = short if len(shots) <= 40 else None
-            dots, = ax_h.plot(gx[k], tobs[k], "o", ms=3.5, color=cols[i],
-                              label=label)
+            dots, = ax_h.plot(gx[k], tobs[k], "o", ms=3.5, color=col)
             xc = np.append(gx[k], s)
             tc = np.append(tcal[k], 0.)
             o = np.argsort(xc, kind="stable")
-            line, = ax_h.plot(xc[o], tc[o], "-", lw=1.2, color=cols[i])
-            star, = ax_h.plot([s], [0.], "*", ms=8, color=cols[i],
+            line, = ax_h.plot(xc[o], tc[o], "-", lw=1.1, color=col)
+            star, = ax_h.plot([s], [0.], "*", ms=8, color=col,
                               mec="k", mew=0.4, clip_on=False, zorder=5)
             self.shot_artists[s] = (dots, line, star)
-        ax_h.plot([], [], "ko", ms=3.5, label="observed")
-        ax_h.plot([], [], "k-", label="calculated")
-        ax_h.plot([], [], "k*", ms=8, label="shot (t = 0)")
+        ax_h.plot([], [], "o", color="0.3", ms=3.5, label="observed")
+        ax_h.plot([], [], "-", color="0.3", label="calculated")
+        ax_h.plot([], [], "*", color="0.3", mec="k", mew=0.4, ms=8,
+                  label="shot (t = 0)")
         ax_h.set_ylabel("Travel time [ms]")
         ax_h.set_ylim(bottom=0.)
         ax_h.set_title("Travel times per shot: observed (dots) and "
                        "calculated (lines).  Click a curve to highlight it",
                        fontsize=11)
-        ax_h.grid(True, color="0.85")
-        many = len(shots) > 15
-        ax_h.legend(fontsize=7 if many else 8, ncols=2 if many else 1,
-                    loc="upper left", bbox_to_anchor=(1.01, 1.),
-                    borderaxespad=0., title="shot: x", handletextpad=0.3,
-                    columnspacing=0.6, handlelength=1.2)
+        ax_h.grid(True, color="0.88")
+        fig.colorbar(ScalarMappable(norm=shot_norm, cmap=shot_cmap),
+                     cax=self.shot_cax, label="Shot position [m]")
+        ax_h.legend(fontsize=8, loc="lower left", bbox_to_anchor=(1.01, 0.),
+                    borderaxespad=0., handlelength=1.4)
 
 # Misfit matrix: receiver position (x) vs shot position (y)
         ext = np.quantile(np.abs(diff), 0.99) if len(diff) else 1.
@@ -742,7 +749,7 @@ class InversionResultsWindow(QtWidgets.QWidget):
         mat = np.full((len(us), len(ug)), np.nan)
         mat[np.searchsorted(us, sx), np.searchsorted(ug, gx)] = diff
         mesh = ax_m.pcolormesh(_edges(ug), _edges(us),
-                               np.ma.masked_invalid(mat), cmap="seismic",
+                               np.ma.masked_invalid(mat), cmap="RdBu_r",
                                vmin=-ext, vmax=ext, shading="flat")
         fig.colorbar(mesh, cax=self.data_cax, label="calc - obs [ms]")
         ax_m.set_ylabel("Shot position [m]")
@@ -756,14 +763,16 @@ class InversionResultsWindow(QtWidgets.QWidget):
         self.mean_rec = np.array([diff[gx == v].mean() for v in ug])
         self.n_shot = np.array([np.sum(sx == v) for v in us])
         self.n_rec = np.array([np.sum(gx == v) for v in ug])
-        ax_a.plot(us, self.mean_shot, "o-", label="per shot")
-        ax_a.plot(ug, self.mean_rec, "s-", ms=3, label="per receiver")
+        ax_a.plot(us, self.mean_shot, "o-", color=SERIES_COLORS[0], ms=5,
+                  lw=1.4, label="per shot")
+        ax_a.plot(ug, self.mean_rec, "s-", color=SERIES_COLORS[1], ms=3,
+                  lw=1.1, label="per receiver")
         ax_a.axhline(0., color="k", lw=0.8)
         ax_a.set_xlabel("Position [m]")
         ax_a.set_ylabel("Mean calc - obs [ms]")
         ax_a.set_title("Mean misfit per shot and per receiver (hover the "
                        "points for their numbers)", fontsize=11)
-        ax_a.grid(True, color="0.85")
+        ax_a.grid(True, color="0.88")
         ax_a.legend(fontsize=8, loc="upper left", bbox_to_anchor=(1.01, 1.),
                     borderaxespad=0.)
         x_all = np.concatenate([gx, sx]) if len(gx) else np.array([0., 1.])
@@ -804,6 +813,13 @@ class InversionResultsWindow(QtWidgets.QWidget):
         for ax, h in zip(self.data_axes, heights):
             ax.set_position([m["left"]/w_pt, (y_top-h)/h_pt, width/w_pt,
                              h/h_pt])
+# Shot colour bar: upper part of the right margin of the first panel (the
+# legend of the symbols is below it)
+            if ax is self.data_axes[0]:
+                hc = 0.6*h
+                self.shot_cax.set_position(
+                    [(m["left"]+width+m["cbar_pad"])/w_pt, (y_top-hc)/h_pt,
+                     m["cbar_width"]/w_pt, hc/h_pt])
             if ax is self.data_axes[1]:
                 self.data_cax.set_position(
                     [(m["left"]+width+m["cbar_pad"])/w_pt, (y_top-h)/h_pt,
@@ -953,10 +969,16 @@ def _coverage_cmap():
         return colormaps["inferno_r"]
 
 
-def _cycle_colors(n):
+def _shot_cmap():
+    """
+    Colour scale of the shot positions: viridis without its pale yellow end
+    (hardly visible on white).
+    """
     from matplotlib import colormaps
-    cmap = colormaps["tab10" if n <= 10 else "tab20"]
-    return [cmap(i % cmap.N) for i in range(n)]
+    from matplotlib.colors import ListedColormap
+    return ListedColormap(colormaps["viridis"](np.linspace(0., 0.85, 256)),
+                          name="viridis_shots")
+
 
 
 def _edges(values):

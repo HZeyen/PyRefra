@@ -431,6 +431,8 @@ class CanvasMixin:
         lst = getattr(self, "mplfigs", None)
         if lst is None or not lst.count():
             return
+        if hasattr(self, "updatePickProgress"):
+            self.updatePickProgress()
         if not getattr(self, "_list_styled", False):
             lst.setStyleSheet(
                 "QListWidget::item:selected, "

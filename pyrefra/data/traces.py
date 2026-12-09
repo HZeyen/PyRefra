@@ -397,6 +397,13 @@ class Traces():
                                  + f"{self.ts_max[i]:0.5f}\n")
 
             print("File picks.dat written")
+# Green progress bars of the right panel (picked traces)
+            window = getattr(self.main, "window", None)
+            if window is not None and hasattr(window, "updatePickProgress"):
+                try:
+                    window.updatePickProgress()
+                except Exception as err:    # display only: never a save error
+                    print(f"pick progress not updated: {err}")
         except:
             choice = QtWidgets.QMessageBox.warning(
                 None, "Warning",

@@ -78,7 +78,13 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
         When the data window is closed (also with the window's close button),
         close all other PyRefra windows and all matplotlib.pyplot figures, so
         that no window stays open after the program has finished.
+        The close button asks first, as File > Quit ("Are you sure...",
+        saving options): the window stays open if the user cancels.
         """
+        if not getattr(self.main, "quitting", False):
+            if not self.main.close_app():
+                event.ignore()
+                return
         for w in QtWidgets.QApplication.topLevelWidgets():
             if w is not self and w.isVisible():
                 w.close()

@@ -74,6 +74,7 @@ from .data.traces import Traces
 from .utilities.utilities import Utilities
 from .plotting.refraPlot import Window
 from .plotting.render import TRACE_STYLE
+from .plotting.quit_dialog import QuitDialog, save_options, save_selected
 
 # # The next two lines may have to be modified:
 # #  SYS_PATH is the folder where all python program files are located
@@ -612,31 +613,37 @@ class Main(QtWidgets.QWidget):
 
     def close_app(self):
         """
-        Finishes application:
-            Stores picks into file pick.dat
-            Stores information concerning possibly modified traces (muted or
-                sign-inversed)
-            Deletes unneeded folder if tomography was calculated
-            Closes window
+        Finishes application (File > Quit, close button of the window,
+        CTRL-C), after the dialog "Are you sure you want to quit?" in which
+        the user chooses what to save:
+            picks (picks.dat, picks.sgt), modified traces (muted or
+            sign-inversed, receivers_modify.dat), the current plot, the
+            intercept-time and plus-minus interpretations
+        Then deletes the unneeded folder if tomography was calculated and
+        closes the windows.
+
+        Returns True if the application was closed, False if cancelled.
         """
+        if getattr(self, "quitting", False):
+            return True
         answer = self.test_function()
         if not answer:
-            return
-        choice = QtWidgets.QMessageBox.question(
-            None, "Confirm", "Are you sure?",
-            QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No)
-        if choice == QtWidgets.QMessageBox.Yes:
-            if max(self.traces.amplitudes) != self.window.general_sign:
-                if os.path.exists("receivers_modify.dat"):
-                    os.remove("receivers_modify.dat")
-                with open("receivers_modify.dat", "w") as fh:
-                    for i in range(self.traces.number_of_traces):
-                        if self.traces.amplitudes[i] !=\
-                                self.window.general_sign:
-                            a = self.traces.amplitudes[i]\
-                                * self.window.general_sign
-                            rec = self.traces.receiver[i]
-                            fh.write(f"{rec} {a:0.0f}\n")
+            return False
+        dlg = QuitDialog(save_options(self), self.window)
+        choice = dlg.exec_()
+        if choice == QuitDialog.SAVE_QUIT:
+            errors = save_selected(self, dlg.selected())
+            if errors:
+                again = QtWidgets.QMessageBox.warning(
+                    self.window, "Quit PyRefra",
+                    "Some files could not be saved:\n\n" + "\n".join(errors)
+                    + "\n\nQuit anyway?",
+                    QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                    QtWidgets.QMessageBox.No)
+                if again != QtWidgets.QMessageBox.Yes:
+                    return False
+        if choice in (QuitDialog.SAVE_QUIT, QuitDialog.QUIT):
+            self.quitting = True
             print("application finished")
             if self.utilities.w_tau:
                 self.utilities.w_tau.close()
@@ -664,8 +671,6 @@ class Main(QtWidgets.QWidget):
                 plt.close("all")
             except Exception:
                 pass
-            if np.amax(self.traces.npick) > 0:
-                self.traces.storePicks()
             try:
                 os.rmdir(self.utilities.path)
             except:

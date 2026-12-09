@@ -44,6 +44,7 @@ REFUSED_COLOR = "#c0392b"
 HOVER_PIXELS = 10
 # Smallest and largest share of the height for the true-scale section
 SECTION_SHARE = (0.3, 0.7)
+SECTION_TITLE = "Ground Velocity Section"
 # Colour scale of the layer velocities (shots use viridis)
 VELOCITY_CMAP = "YlOrBr"
 
@@ -561,7 +562,7 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         x_min, x_max = self.profile_extent()
         if not branches:
             self.fit_section(1.)
-            ax.set_title("Section", fontsize="medium")
+            ax.set_title(SECTION_TITLE, fontsize="medium")
             ax.text(0.5, 0.5, "Validated hodochrones build the section here",
                     transform=ax.transAxes, ha="center", va="center",
                     color="0.4")
@@ -617,9 +618,7 @@ class InterceptTimesWindow(QtWidgets.QWidget):
                             bbox={"boxstyle": "round,pad=0.1", "fc": "white",
                                   "ec": "none", "alpha": 0.75})
         self.draw_surface(ax)
-        ax.set_title("Section: true velocities in the layers, apparent ones "
-                     "at the shots (arrows). Hover a shot: its rays",
-                     fontsize="medium")
+        ax.set_title(SECTION_TITLE, fontsize="medium")
         self.cax.set_visible(True)
         sm = ScalarMappable(norm, cmap)
         sm.set_array([])

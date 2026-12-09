@@ -233,13 +233,16 @@ class Main(QtWidgets.QWidget):
             "the layers below the shots (intercept-time method)")
         self.window.InterceptTimes.triggered.connect(
             self.utilities.interceptTimes)
-# Time-term methods: menus only for now (greyed out)
+# Time-term methods (GRM: menu only for now, greyed out)
         self.window.timeTermMenu = self.window.interpretMenu.addMenu(
             "Time terms")
-        for name in ("Plus-Minus", "GRM"):
-            act = self.window.timeTermMenu.addAction(
-                f"{name} (not implemented yet)")
-            act.setEnabled(False)
+        self.window.PlusMinus = self.window.timeTermMenu.addAction(
+            "Plus-Minus")
+        self.window.PlusMinus.setToolTip(
+            "Plus-minus method (two layers) on a reciprocal pair of shots")
+        self.window.PlusMinus.triggered.connect(self.utilities.plusMinus)
+        act = self.window.timeTermMenu.addAction("GRM (not implemented yet)")
+        act.setEnabled(False)
 # Tomography (and its checkerboard test) is an interpretation too
         self.window.interpretMenu.addSeparator()
         self.window.interpretMenu.addAction(self.window.Tomography)

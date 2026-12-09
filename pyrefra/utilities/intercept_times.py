@@ -48,6 +48,7 @@ class Branch:
     direction: int
     t0: float = 0.
     points: list = field(default_factory=list)
+    max_layers: int = MAX_LAYERS
 
     def __post_init__(self):
         if not self.points:
@@ -75,8 +76,8 @@ class Branch:
         Return None if (x, t) may be added as next breakpoint, else the reason
         why it is refused.
         """
-        if self.n_segments >= MAX_LAYERS:
-            return f"at most {MAX_LAYERS} layers"
+        if self.n_segments >= self.max_layers:
+            return f"at most {self.max_layers} layers"
         x_last, t_last = self.points[-1]
         dist = self.direction * (x - x_last)
         if dist <= 0:
@@ -96,6 +97,17 @@ class Branch:
         if reason is None:
             self.points.append((float(x), float(t)))
         return reason
+
+    def with_point(self, x, t):
+        """Copy of the branch with one more breakpoint (not checked)."""
+        return Branch(self.shot, self.x_shot, self.direction, self.t0,
+                      list(self.points) + [(float(x), float(t))],
+                      self.max_layers)
+
+    def truncated(self, n_segments):
+        """Copy of the branch with its first n_segments segments."""
+        return Branch(self.shot, self.x_shot, self.direction, self.t0,
+                      list(self.points[:n_segments + 1]), n_segments)
 
     def remove_point(self):
         if len(self.points) > 1:

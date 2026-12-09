@@ -34,6 +34,7 @@ from . import constraints
 from .smooth_rays import smooth_ray_paths
 from .intercept_times import shot_picks
 from ..plotting.intercept_window import InterceptTimesWindow
+from ..plotting.plus_minus_window import PlusMinusWindow
 from ..plotting.refraPlot import newWindow
 from ..plotting.band_select import select_band
 from ..plotting.inversion_results import (InversionProgress,
@@ -453,6 +454,27 @@ class Utilities:
         if not win.choose_shots():
             return
         self.w_intercept = win
+        win.show()
+
+    def plusMinus(self):
+        """
+        Menu Interpret > Time terms > Plus-Minus: plus-minus method (two
+        layers) on a reciprocal pair. Hodochrones already drawn in the
+        intercept-time window are taken over.
+        """
+        picks = shot_picks(self.traces, self.geom, self.files)
+        if not picks:
+            _ = QtWidgets.QMessageBox.warning(
+                None, "Plus-Minus",
+                "No measured picks: pick first arrivals before interpreting.",
+                QtWidgets.QMessageBox.Ok)
+            return
+        old = getattr(self, "w_intercept", None)
+        win = PlusMinusWindow(picks, dx=self.geom.dx_geo,
+                              branches=dict(old.branches) if old else None)
+        if not win.choose_pair():
+            return
+        self.w_plus_minus = win
         win.show()
 
     def tauP(self):

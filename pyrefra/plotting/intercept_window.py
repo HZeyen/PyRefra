@@ -171,9 +171,14 @@ class BranchDialog(QtWidgets.QDialog):
 class InterceptTimesWindow(QtWidgets.QWidget):
     """Interactive intercept-time interpretation of the picks."""
 
+    title = "Interpret: intercept times"
+    max_layers = MAX_LAYERS
+    # relative heights of the panels above the section
+    row_weights = (1.,)
+
     def __init__(self, picks, dx=1., parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Interpret: intercept times")
+        self.setWindowTitle(self.title)
         self.picks = picks
         self.tol = 0.25 * dx if dx and dx > 0 else 0.01
         self.shots = []
@@ -191,14 +196,19 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         self.canvas = FigureCanvas(self.fig)
         self.canvas.setFocusPolicy(QtCore.Qt.ClickFocus)
         self.toolbar = NavigationToolbar(self.canvas, self)
-        gs = self.fig.add_gridspec(2, 2, height_ratios=(1, 1),
-                                   width_ratios=(1, 0.02), hspace=0.1,
+        rows = len(self.row_weights) + 1
+        gs = self.fig.add_gridspec(rows, 2, height_ratios=(1,) * rows,
+                                   width_ratios=(1, 0.02), hspace=0.12,
                                    wspace=0.02, left=0.09, right=0.92,
                                    top=0.95, bottom=0.08)
         self.gs = gs
         self.ax_data = self.fig.add_subplot(gs[0, 0])
-        self.ax_model = self.fig.add_subplot(gs[1, 0], sharex=self.ax_data)
-        self.cax = self.fig.add_subplot(gs[1, 1])
+        self.middle_axes = [self.fig.add_subplot(gs[i, 0],
+                                                 sharex=self.ax_data)
+                            for i in range(1, rows - 1)]
+        self.ax_model = self.fig.add_subplot(gs[rows - 1, 0],
+                                             sharex=self.ax_data)
+        self.cax = self.fig.add_subplot(gs[rows - 1, 1])
 
         self.status = QtWidgets.QLabel()
         self.status.setWordWrap(True)
@@ -211,14 +221,14 @@ class InterceptTimesWindow(QtWidgets.QWidget):
             QtCore.Qt.ScrollBarAlwaysOff)
 
         buttons = QtWidgets.QVBoxLayout()
-        for text, slot in (("Choose shots...", self.choose_shots),
-                           ("Pick hodochrone...", self.ask_branch),
-                           ("Save...", self.save)):
+        for text, slot in self.button_list():
             b = QtWidgets.QPushButton(text)
             b.clicked.connect(lambda _, f=slot: f())
             buttons.addWidget(b)
         side = QtWidgets.QVBoxLayout()
         side.addLayout(buttons)
+        for w in self.extra_controls():
+            side.addWidget(w)
         side.addWidget(QtWidgets.QLabel("Model and misfit:"))
         side.addWidget(self.summary)
         side_w = QtWidgets.QWidget()
@@ -246,6 +256,15 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         # true-scale section: its height depends on the window shape
         self.canvas.mpl_connect("resize_event",
                                 lambda _: self.shots and self.redraw())
+
+    def button_list(self):
+        return (("Choose shots...", self.choose_shots),
+                ("Pick hodochrone...", self.ask_branch),
+                ("Save...", self.save))
+
+    def extra_controls(self):
+        """Widgets under the buttons (none here)."""
+        return []
 
 # Shots and branches ----------------------------------------------------------
 
@@ -300,7 +319,8 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         p = self.picks[shot]
         t0 = anchor_time(p["rec_x"], p["t"], p["x"], self.tol)
         self.replaced = self.branches.pop((shot, direction), None)
-        self.current = Branch(shot, p["x"], direction, t0)
+        self.current = Branch(shot, p["x"], direction, t0,
+                              max_layers=self.max_layers)
         self.cursor = None
         self.message = ""
         self.canvas.setFocus()
@@ -634,7 +654,8 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         ax = self.ax_model
         x0, x1 = ax.get_xlim()
         width_m = abs(x1 - x0) or 1.
-        self.gs.set_height_ratios((1, 1))
+        n_rows = len(self.row_weights) + 1
+        self.gs.set_height_ratios((1,) * n_rows)
         bottoms, tops, lefts, rights = self.gs.get_grid_positions(self.fig)
         fig_w, fig_h = self.fig.get_size_inches()
         width_in = (rights[0] - lefts[0]) * fig_w
@@ -642,9 +663,13 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         need_in = width_in * zmax / width_m
         model_in = float(np.clip(need_in, SECTION_SHARE[0] * total_in,
                                  SECTION_SHARE[1] * total_in))
-        self.gs.set_height_ratios((total_in - model_in, model_in))
-        for a in (self.ax_data, self.ax_model, self.cax):
-            a.set_position(a.get_subplotspec().get_position(self.fig))
+        rest = (total_in - model_in) / sum(self.row_weights)
+        self.gs.set_height_ratios([w * rest for w in self.row_weights]
+                                  + [model_in])
+        for a in self.fig.axes:
+            spec = a.get_subplotspec()
+            if spec is not None:
+                a.set_position(spec.get_position(self.fig))
         z_bottom = max(zmax, width_m * model_in / width_in)
         ax.set_ylim(z_bottom, 0.)
         ax.set_aspect("equal", adjustable="box", anchor="N")
@@ -723,7 +748,8 @@ class InterceptTimesWindow(QtWidgets.QWidget):
             side = "right" if b.direction > 0 else "left"
             text = (f"Shot {b.shot+1}: left click the breakpoints towards "
                     f"the {side}; every segment is a deeper, faster layer "
-                    f"(now {b.n_segments} of at most {MAX_LAYERS} layers). "
+                    f"(now {b.n_segments} of at most {self.max_layers} "
+                    "layers). "
                     "Backspace: remove last "
                     "point - Enter or right click > OK: validate - Esc: "
                     "cancel.")
@@ -745,8 +771,7 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         if self.current is not None:
             b = self.current
             if self.cursor is not None and b.check_point(*self.cursor) is None:
-                b = Branch(b.shot, b.x_shot, b.direction, b.t0,
-                           list(b.points) + [tuple(self.cursor)])
+                b = b.with_point(*self.cursor)
             drawn = ["", "BEING DRAWN" + (" (+ cursor)" if self.cursor
                                          else "")]
             residuals.append(self._branch_text(b, drawn))

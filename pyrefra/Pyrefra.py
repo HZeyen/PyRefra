@@ -168,6 +168,7 @@ class Main(QtWidgets.QWidget):
         self.window.component.triggered.connect(self.window.chooseComponent)
         self.window.phaseAngles.triggered.connect(self.window.phasePlot)
         self.window.NumberOrder.triggered.connect(self.window.toggleNumber)
+        self.window.NumberOrder.triggered.connect(self.window.toggleNumber)
         self.window.zoom.triggered.connect(self.window.zooming)
         self.window.zoom_Out.triggered.connect(self.window.zoomOut)
         self.window.zoom_In.triggered.connect(self.window.zoomIn)
@@ -190,6 +191,8 @@ class Main(QtWidgets.QWidget):
         self.window.Animation.triggered.connect(self.window.animateLine)
         self.window.Attenuation.triggered.connect(self.utilities.atten_amp)
         self.window.Pseudo_velocity.triggered.connect(self.utilities.pseudo)
+        self.window.air_wave.triggered.connect(self.utilities.air_wave)
+        self.window.define_air_wave.triggered.connect(self.utilities.air_wave_parameters)
         self.window.air_wave.triggered.connect(self.utilities.air_wave)
         self.window.define_air_wave.triggered.connect(self.utilities.air_wave_parameters)
 # Actions for menu Picking
@@ -305,6 +308,9 @@ class Main(QtWidgets.QWidget):
 # If Right arrow is pressed, choose next block to be plotted to the right
                 elif event.key() == 16777236:
                     self.window.nextBlock(1)
+# X toggles the display of trace numbers at the cursor position
+                elif event.key() == QtCore.Qt.Key_X:
+                    self.window.toggleHover()
 # X toggles the display of trace numbers at the cursor position
                 elif event.key() == QtCore.Qt.Key_X:
                     self.window.toggleHover()
@@ -735,6 +741,7 @@ class Dialog(QtWidgets.QWidget):
 
         - Initial values for LineEdit fields (float, int or str)
         - Default value of list in comboboxe (counting starts with 0)
+        - Default value of list in comboboxe (counting starts with 0)
         - > 0 for check box if it should be checked from the beginning, 0 else.
         - Number of radiobutton to be activated by default (natural numbering,
           starting at 1, not at 0).
@@ -855,6 +862,10 @@ class Dialog(QtWidgets.QWidget):
                 self.combo.append(QtWidgets.QComboBox())
                 for il, l in enumerate(lab):
                     self.combo[i].addItem(l)
+                if values[i] > -1:
+                    self.combo[i].setCurrentIndex(values[i])
+                else:
+                    self.combo[i].setCurrentIndex(0)
                 if values[i] > -1:
                     self.combo[i].setCurrentIndex(values[i])
                 else:

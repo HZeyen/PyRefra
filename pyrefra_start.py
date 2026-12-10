@@ -24,8 +24,8 @@ if __name__ == "__main__":
     # dir0 = r"E:\Seg2Dat\504_nov24_actif"
     # dir0 = r"E:\Seg2Dat\Fontaines-Salees\2026\FS_passive\split2\win_whitening_10000_notch_freq_(50, 62)geo_min_0_geo_max_26\bloc01_correlation"
     # dir0 = r"E:\Seg2Dat\Erreurs\Naresh"
-    dir0 = r"E:\Seg2Dat\Normandie2026\bloc1"
-    # dir0 = r"E:\Seg2Dat\Normandie\line10"
+    dir0 = r"E:\Seg2Dat\Normandie2026\Bloc2"
+    # dir0 = r"E:\Seg2Dat\Normandie\line9"
 
     os.chdir(dir0)
 

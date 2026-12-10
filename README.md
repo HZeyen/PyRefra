@@ -12,6 +12,7 @@ Zeyen, H. and Léger, E. (2024): PyRefra – Refraction seismic data treatment a
 For installation instructions see [1. Installation instructions](./1_Installation.md).
 
 Once installed, you can test and get familiar with the codes by using the data in the [example](./Example) folder. See the [README](./Example/README.md) file there.
+Once installed, you can test and get familiar with the codes by using the data in the [example](./Example) folder. See the [README](./Example/README.md) file there.
 
 For preparing your own dataset, [2_Data_preparation.md](./2_Data_preparation.md) describes file naming conventions and necessary geometry files.
 

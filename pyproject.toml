@@ -1,11 +1,14 @@
 [build-system]
-requires = ["setuptools"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyrefra"
 dynamic = ["version"]
 requires-python = ">=3.09"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE.txt"]
+
 
 description = "Data treatment for refraction seismic data"
 authors = [{ name = "Hermann ZEYEN", email = "hermann.zeyen@universite-paris-saclay.fr" }]
@@ -19,13 +22,13 @@ dependencies = [
 	"statsmodels",
 	"colorcet",
 	"PyQt5",
+	"setuptools<81",
 ]
 
 classifiers = [
     'Development Status :: 3 - Alpha',
     'Intended Audience :: Science/Research',
     'Intended Audience :: Developers',
-    'License :: OSI Approved :: BSD License',
     'Programming Language :: Python',
     'Programming Language :: Python :: 3',
     'Programming Language :: Python :: 3.10',

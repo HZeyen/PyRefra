@@ -167,6 +167,7 @@ class Main(QtWidgets.QWidget):
         self.window.distanceGather.triggered.connect(self.window.plotDG)
         self.window.component.triggered.connect(self.window.chooseComponent)
         self.window.phaseAngles.triggered.connect(self.window.phasePlot)
+        self.window.NumberOrder.triggered.connect(self.window.toggleNumber)
         self.window.zoom.triggered.connect(self.window.zooming)
         self.window.zoom_Out.triggered.connect(self.window.zoomOut)
         self.window.zoom_In.triggered.connect(self.window.zoomIn)
@@ -189,6 +190,8 @@ class Main(QtWidgets.QWidget):
         self.window.Animation.triggered.connect(self.window.animateLine)
         self.window.Attenuation.triggered.connect(self.utilities.atten_amp)
         self.window.Pseudo_velocity.triggered.connect(self.utilities.pseudo)
+        self.window.air_wave.triggered.connect(self.utilities.air_wave)
+        self.window.define_air_wave.triggered.connect(self.utilities.air_wave_parameters)
 # Actions for menu Picking
         self.window.ManualPicks.triggered.connect(self.window.pickManual)
         self.window.AmpPicks.triggered.connect(self.window.ampPicks)
@@ -302,6 +305,9 @@ class Main(QtWidgets.QWidget):
 # If Right arrow is pressed, choose next block to be plotted to the right
                 elif event.key() == 16777236:
                     self.window.nextBlock(1)
+# X toggles the display of trace numbers at the cursor position
+                elif event.key() == QtCore.Qt.Key_X:
+                    self.window.toggleHover()
 # in pickMove function, the keyboard arrows are checkes with possible SHFT
 # and CTRL
 # If Left arrow is pressed, choose next trace to the left
@@ -410,13 +416,74 @@ class Main(QtWidgets.QWidget):
         self.direction_end = np.array(["N", "NNE", "NE", "ENE", "E", "ESE",
                                        "SE", "SSE", "S", "SSW", "SW", "WSW",
                                        "W", "WNW", "NW", "NNW"], dtype=str)
-        if os.path.exists("PyRefra.config"):
-            with open("PyRefra.config", "r") as fo:
-                self.dir_flag = True
-                self.title = fo.readline().split("\n")[0]
-                print(f"Title: {self.title}")
-                self.dir_start = fo.readline().split("\n")[0]
-                self.config = True
+        if os.path.exists("PyRefra.config") and\
+                not os.path.exists("line.config"):
+            os.rename('PyRefra.config', 'line.config')
+
+
+        def get_config():
+            """
+            Read file line.config.
+            For backward compatibility, if no keywords are found, lines are
+            read in the following order: Title, start_direction, color. If a
+            line is missing, default values are taken
+
+            Returns
+            -------
+            flag : bool
+                True if keywords were found, False else.
+            answer : tuple with three items:
+                answer[0] : str
+                    plot title
+                answer[1] : str
+                    geographical direction of line start
+                answer[2] : bool
+                    True if traces are plotted colored, False to plot them black
+            """
+            title = ""
+            start = ""
+            color = True
+            flag = True
+            with open("line.config", "r") as fo:
+                lines = fo.readlines()
+            for i, line in enumerate(lines):
+                text = line.split("\n")[0]
+                t = text.split(":")
+                if len(t) < 2:
+                    flag = False
+                    if i == 0:
+                        title = t[0]
+                    elif i == 1:
+                        start = t[0]
+                    else:
+                        color = bool(t[0])
+                index = t[0].lower()
+                if "title" in index:
+                    title = t[1]
+                    continue
+                if "start" in index:
+                    start = t[1]
+                    continue
+                if "color" in index:
+                    if "t" in t[1].lower():
+                        color = True
+                    else:
+                        color = False
+            return flag, (title, start, color)
+
+
+        if os.path.exists("line.config"):
+            ok, answer = get_config()
+        else:
+            answer = ("", "", True)
+            ok = False
+        if ok:
+            self.dir_flag = True
+            self.title = answer[0]
+            print(f"Title: {self.title}")
+            self.dir_start = answer[1]
+            self.color_flag = answer[2]
+            self.config = True
             if len(np.where(self.direction_start == self.dir_start)[0]) > 0:
                 self.dir_end = self.direction_end[
                         np.where(self.direction_start == self.dir_start)[0][0]]
@@ -426,23 +493,49 @@ class Main(QtWidgets.QWidget):
                 self.dir_end = ""
                 print("Profile direction in file PyRefra incorrect: "
                       + f"*{self.dir_start}*")
+            if self.color_flag:
+                print("Plot traces colored")
+            else:
+                print("Plot traces in black")
         else:
-            print("File PyRefra.config not found")
+# If line.config exists but does not have keywords, the information is asked
+# again in a dialog box, where the default entries are taken from the values
+# found in line.config. This is done for backward compatibility. In this
+# case, line.config is rewritten with the keywords.
+            if len(answer[0]) > 0:
+                name = answer[0]
+            else:
+                path = os.path.normpath(self.dir0)
+                name = path.split(os.sep)[-1]
+            if len(answer[1]) > 0:
+                if len(np.where(self.direction_start == answer[1])[0]) > 0:
+                    d_start = np.where(self.direction_start == answer[1])[0][0]
+                else:
+                    d_start = 0
+            else:
+                d_start = 0
+            print("File line.config not found")
             results, ok_button = self.dialog(
                     ["General title (name of profile...)",
                      "Geographic direction of profile start",
-                     self.direction_start], ["e", "l", "b"],
-                    [self.dir0, None, None], "PyRefra configuration")
+                     self.direction_start, "Use color"], ["e", "l", "b", "c"],
+                    [name, None, d_start, 1], "Line configuration")
             if ok_button:
                 self.title = results[0]
                 self.dir_start = self.direction_start[int(results[2])]
                 self.dir_end = self.direction_end[int(results[2])]
+                self.color_flag = int(results[3]) > -1
                 self.config = True
-                with open("PyRefra.config", "w") as fo:
-                    fo.write(f"{self.title}\n")
-                    fo.write(self.dir_start)
+                with open("line.config", "w") as fo:
+                    fo.write(f"Title: {self.title}\n")
+                    fo.write(f"Start: {self.dir_start}\n")
+                    fo.write(f"Color: {self.color_flag}\n")
                 print(f"{self.title}\n"
                       + f"Profile direction: {self.dir_start}-{self.dir_end}")
+                if self.color_flag:
+                    print("Plot traces colored")
+                else:
+                    print("Plot traces in black")
             else:
                 self.title = self.dir0
                 self.dir_start = ""
@@ -641,7 +734,7 @@ class Dialog(QtWidgets.QWidget):
         Initial values given to editable fields.
 
         - Initial values for LineEdit fields (float, int or str)
-        - None for comboboxes
+        - Default value of list in comboboxe (counting starts with 0)
         - > 0 for check box if it should be checked from the beginning, 0 else.
         - Number of radiobutton to be activated by default (natural numbering,
           starting at 1, not at 0).
@@ -762,6 +855,10 @@ class Dialog(QtWidgets.QWidget):
                 self.combo.append(QtWidgets.QComboBox())
                 for il, l in enumerate(lab):
                     self.combo[i].addItem(l)
+                if values[i] > -1:
+                    self.combo[i].setCurrentIndex(values[i])
+                else:
+                    self.combo[i].setCurrentIndex(0)
                 ilin += 1
                 self.main_layout.addWidget(self.combo[i], ilin, 0, 1, 1)
                 il_add += 1
@@ -886,6 +983,18 @@ class Dialog(QtWidgets.QWidget):
                                 + f"Chose {cols[self.n_checked]} item")
                         break
         self.show()
+
+    def keyPressEvent(self, event):
+        """
+        ENTER accepts the actual values, ESC cancels, whatever widget has the
+        focus
+        """
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.on_yes_button_clicked()
+        elif event.key() == Qt.Key_Escape:
+            self.on_cancel_button_clicked()
+        else:
+            super().keyPressEvent(event)
 
     def on_yes_button_clicked(self):
         """

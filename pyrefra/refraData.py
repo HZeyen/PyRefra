@@ -88,7 +88,7 @@ import struct
 import numpy as np
 from PyQt5 import QtWidgets, QtCore
 import statsmodels.api as sm
-from obspy.io.seg2 import seg2
+from .data.seg2_overlay import seg2
 from obspy.io.segy.core import _read_segy
 from obspy.core.stream import Stream
 from obspy.io.segy.segy import SEGYTraceHeader

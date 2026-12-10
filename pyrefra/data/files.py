@@ -1,6 +1,14 @@
 import os
 import sys
-from PyQt5 import QtWidgets
+from PyQt5 import QtCore, QtWidgets
+
+
+class _FileDialog(QtWidgets.QFileDialog):
+    """File dialog that accepts a selection containing folders."""
+
+    def accept(self):
+        # QFileDialog.accept would enter the first selected folder instead
+        QtWidgets.QDialog.accept(self)
 
 
 class Files():
@@ -44,9 +52,11 @@ class Files():
             print("\nNo file chosen, program finishes\n\nYou probably must "
                   + "close the Spyder console before restarting")
             sys.exit("No file chosen")
-# Sort chosen file names
-        fil = files[0]
-        fil.sort()
+# Exclude folders (a selection with CTRL+A may contain them) and sort names
+        fil = sorted(f for f in files[0] if not os.path.isdir(f))
+        if len(fil) == 0:
+            print("No file chosen, program finishes")
+            sys.exit("No file chosen")
 # Check data format (SEG2 or SEGY)
         fname = fil[0]
         n = fname.rfind(".")
@@ -64,13 +74,7 @@ class Files():
                 QtWidgets.QMessageBox.Ok)
             raise NameError("file type error, should be sg2, seg2, sgy or "
                             + "segy\n")
-# Loop over file names and exclude folders
-        files = []
-        for f in fil:
-            if os.path.isdir(f):
-                continue
-            files.append(f)
-        return files
+        return fil
 
     def get_number(self, file):
         """
@@ -136,9 +140,21 @@ class Files():
         """
 # Open Explorer and show by default seg2 and sg2 files
         self.folder = None
-        files = list(QtWidgets.QFileDialog.getOpenFileNames(
-            None, "Select seismic data files", "",
-            filter="seg2 (*.seg2 *.sg2) ;; segy (*.sgy *.segy) ;; all (*.*)"))
+# Qt dialog (not the native one) with always-on-top flag: Windows does not
+# let a process started from another application take the foreground
+        dialog = _FileDialog(None, "Select seismic data files")
+        dialog.setOption(QtWidgets.QFileDialog.DontUseNativeDialog, True)
+        dialog.setWindowFlag(QtCore.Qt.WindowStaysOnTopHint, True)
+        dialog.setFileMode(QtWidgets.QFileDialog.ExistingFiles)
+        dialog.setNameFilters(["seg2 (*.seg2 *.sg2)", "segy (*.sgy *.segy)",
+                               "all (*.*)"])
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        if dialog.exec_():
+            files = [dialog.selectedFiles(), dialog.selectedNameFilter()]
+        else:
+            files = [[], ""]
         files = self.check_names(files)
 
         self.folder = os.path.dirname(files[0])

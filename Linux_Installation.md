@@ -4,7 +4,7 @@ The PyRefra has been installed and tested on a Ubuntu 22.04 plateform with the c
 1. Open a terminal 
   + `conda update --all`
   + `conda config --add channels gimli --add channels conda-forge`
-  + `conda create -n pg pygimli`
+  + `conda create -n pg pygimli numpy=1.26`
   + `conda activate pg`
   + `conda install obspy`
   + `conda install -c anaconda statsmodels`

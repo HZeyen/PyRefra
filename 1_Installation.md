@@ -4,7 +4,7 @@
 
     It is strongly recommended to use a mouse. The program needs the central mouse button (or wheel). If you are working with a touchpad, configure it such that it simulates the central mouse button. The simplest is certainly to configure a three-finger-touch as central button. For this, under Windows press the WINDOWS-Key+I. On the screen that appears, click on “Périfériques” (the English version may be "Devices"). There, on the left-side panel, search “Pavé tactile” ("Touch Pad" in English?). Scroll down until you see the image with three fingers. Below this image, under “Appuis”, change to “Button central de la souris” ("Central mouse button"?).
 
-2. Download and install Anaconda
+2. Download and install Anaconda or Miniconda
 
 Form here, the Windows and Mac installations are presented, while [Linux Installations](Linux_Installation.md)  is provided as well.
 
@@ -12,20 +12,26 @@ Form here, the Windows and Mac installations are presented, while [Linux Install
 3. Push the Windows key and search Anaconda3. There, choose **Anaconda Prompt**. 
 This opens a command window. Then type the following commands:
     1. `conda config --add channels gimli --add channels conda-forge`
-    2. `conda create -n pg pygimli`
+    2. `conda create -n pg pygimli numpy=1.26`
     3. `pip install pyrefra`
    
 For **$\textcolor{red}{MAC}$**, it seems that one must give the minimum pygimli version:
 
-    1. `conda –n pg –c gimli -c conda-forge "pygimli>=1.5.3"`
+    1. `conda –n pg –c gimli -c conda-forge "pygimli>=1.5.3 numpy=1.26"`
     2. `conda activate pg`
     3. `pip install pyrefra`
-Always after the installation, you may execute
-    4. `conda update --all`
 
    **If it is impossible to install pyGimli, you may continue without it, but the tomography option will not be available.**
 
+For manual installation, you need the following libraries:
+
+`conda install pyqt=5 obspy statsmodels colorcet scikit-learn spyder` and:
+
+`pip install DateTime`
+
 Then you may **modify a few things in some packages** for nicer plots or to avoid warnings. The corresponding modified files may be found on this github site within a folder with the same path structure as in the **pygimli** and **obspy** site-packages in Anaconda.
+
+These modifications are fully integrated in pyrefra since version 2026.12.1 using overlays. I leave the the following description (until "If under Linux...") nevertheless, so the user knows what has been modified in packages pygimli and obspy. Especially the remarks in the paragraph concerning obspy’s problem with English-style date formats are important if your system does not use dd/mm/yyyy but mm/dd/yyyy.
 
 To find the place where all packages are installed, write from within the Anadconda Powershell prompt:
 

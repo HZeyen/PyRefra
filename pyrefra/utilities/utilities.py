@@ -1785,7 +1785,7 @@ class Utilities:
             True if filter was applied, False if filter cancelled
 
         """
-        from PyRefra import Seg2_Slide
+        from ..Pyrefra import Seg2_Slide
         nsamp = np.size(data, 0)
         ntrace = np.size(data, 1)
         dx = x[1]-x[0]
@@ -2071,7 +2071,7 @@ class Utilities:
 # redraw filtered data
         self.main.window.v = np.transpose(vt)
         for it, t in enumerate(self.main.window.actual_traces):
-            ifile = self.traces.shot[t]
+            ifile = self.traces.file[t]
             itrace = self.traces.trace[t]
             if self.traces.amplitudes[t] > 0:
                 self.data.st[ifile][itrace].data =\

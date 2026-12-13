@@ -118,6 +118,40 @@ class PickDisplayMixin:
                 y_c = [max(tmn, self.time_plt_min), min(tmx, self.time_plt_max)]
                 self.line, = self.axes[self.fig_plotted].plot(x_c, y_c, col)
 
+    def removePickArtists(self, i, ax=None):
+        """
+        Remove from the plot the pick symbols (horizontal bar and vertical
+        uncertainty bar, see pickPlot) of the trace plotted at position
+        self.x[i]. Redraw the canvas afterwards.
+
+        Parameters
+        ----------
+        i : int
+            number of trace in gather
+        ax : matplotlib Axes, optional
+            Default: axis of the actual gather
+
+        Returns
+        -------
+        int: number of removed lines
+        """
+        if ax is None:
+            ax = self.axes[self.fig_plotted]
+        x = float(self.x[i])
+        n = 0
+        for line in list(ax.lines):
+            xd = np.asarray(line.get_xdata(), dtype=float)
+            if len(xd) != 2:
+                continue
+            yd = np.asarray(line.get_ydata(), dtype=float)
+            horizontal = np.allclose(xd, [x-0.3, x+0.3]) and\
+                np.isclose(yd[0], yd[1])
+            vertical = np.allclose(xd, [x, x])
+            if horizontal or vertical:
+                line.remove()
+                n += 1
+        return n
+
     def plotPickSection(self):
         """
         Opens new window and plots all picks vs receiver poition. Picks of

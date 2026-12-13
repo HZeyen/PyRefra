@@ -26,12 +26,15 @@ Contains the following Class:
     trace_processing.ProcessingMixin: original, originalScreen, changeAmp,
         tNorm, tGain, dGain, AGC, phasePlot, phaseCalc, traceMute, muteAir,
         muteBefore, muteAfter, muteTime, traceSign, changeSign, animateLine
+    trace_table.TraceTableMixin: setupTabs, updateTraceTable, fillTraceTable
+    spectrum_tab.SpectrumTabMixin: setupSpectrumTab, fillSpectrum
 """
 
 import os
 import numpy as np
 from PyQt5 import QtWidgets, QtGui
 from PyQt5.uic import loadUiType
+import matplotlib
 from matplotlib.colors import TABLEAU_COLORS
 from matplotlib.figure import Figure
 from .canvas_manager import CanvasMixin, newWindow  # noqa: F401
@@ -40,10 +43,23 @@ from .interaction import InteractionMixin
 from .picking_auto import AutoPickMixin
 from .picking_display import PickDisplayMixin
 from .picking_manual import ManualPickMixin
+from .pick_progress import PickProgressMixin
 from .render import RenderMixin
 from .trace_processing import ProcessingMixin
+from .spectrum_tab import SpectrumTabMixin
+from .trace_table import TraceTableMixin
 from .view_state import ViewState, install_state_access
 from .zoom import ZoomMixin
+from ..version import APP_NAME
+
+# Font of all PyRefra graphs. DejaVu Sans Mono is shipped with matplotlib (same
+# look on every computer) and has a dotted zero, which avoids confusing 0 and O
+matplotlib.rcParams["font.family"] = "monospace"
+matplotlib.rcParams["font.monospace"] = ["DejaVu Sans Mono"]
+matplotlib.rcParams["mathtext.fontset"] = "custom"
+matplotlib.rcParams["mathtext.rm"] = "DejaVu Sans Mono"
+matplotlib.rcParams["mathtext.it"] = "DejaVu Sans Mono:italic"
+matplotlib.rcParams["mathtext.bf"] = "DejaVu Sans Mono:bold"
 
 # Ui_MainWindow, QMainWindow = loadUiType("refraWindow.ui")
 Ui_MainWindow, QMainWindow = loadUiType(
@@ -52,11 +68,34 @@ Ui_MainWindow, QMainWindow = loadUiType(
 
 class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
              InteractionMixin, PickDisplayMixin, ManualPickMixin,
-             AutoPickMixin, ProcessingMixin, QMainWindow, Ui_MainWindow):
+             AutoPickMixin, ProcessingMixin, TraceTableMixin,
+             SpectrumTabMixin, PickProgressMixin, QMainWindow, Ui_MainWindow):
     """
     Data window of PyRefra: plotting, zooming and picking.
     The methods are implemented in the mixin classes listed above.
     """
+
+    def closeEvent(self, event):
+        """
+        When the data window is closed (also with the window's close button),
+        close all other PyRefra windows and all matplotlib.pyplot figures, so
+        that no window stays open after the program has finished.
+        The close button asks first, as File > Quit ("Are you sure...",
+        saving options): the window stays open if the user cancels.
+        """
+        if not getattr(self.main, "quitting", False):
+            if not self.main.close_app():
+                event.ignore()
+                return
+        for w in QtWidgets.QApplication.topLevelWidgets():
+            if w is not self and w.isVisible():
+                w.close()
+        try:
+            import matplotlib.pyplot as plt
+            plt.close("all")
+        except Exception:
+            pass
+        super().closeEvent(event)
 
     def __init__(self, main):
         super(Window, self).__init__()
@@ -67,6 +106,8 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
         self.hover_bg = None
 # Set up main window based on file window.ui created with QT Designer
         self.setupUi(self)
+# Put the seismogram into a "Signal" tab and add a "Table" tab
+        self.setupTabs()
 # main points to class Main (file PyRefra.py)
         self.main = main
 # files points to class Files (file refraData.py)
@@ -77,8 +118,10 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
         self.traces = main.traces
 # geom points to class Geometry (file refraData.py)
         self.geom = main.geo
+# Picking progress (green bars) below and inside the list of gathers
+        self.setupPickProgress()
 # Title of main window
-        self.setWindowTitle("Data window")
+        self.setWindowTitle(f"{APP_NAME} - Data window")
 # With several screens, place the window on the physically biggest one (size
 # in mm, not pixels); the later showMaximized() then maximizes it there
         screens = QtWidgets.QApplication.screens()
@@ -116,6 +159,9 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
 # all potential triggers for Sta-Lta earlier then t = offset/v_max_trigger are
 #     ignored
         self.v_max_trigger = 2000
+# Sta-Lta trigger threshold: > 1 is an STA/LTA ratio, <= 1 a fraction of the
+# maximum ratio of each trace (0.5 = behaviour of earlier versions)
+        self.sta_lta_threshold = 0.5
         self.w_anim = None
         self.w_picks = None
 # Set initial zoom limits such that all data may be plotted on the screen
@@ -131,6 +177,8 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
         self.sxmin = self.traces.off_min*1
         self.time = self.data.t0 + self.data.dt*np.arange(self.data.nsamp)
         self.addZoom(self.sxmin, self.sxmax, 0, self.nt_mx-1)
+# Time window of the display (end time; DEFAULT_TIME_WINDOW in zoom.py)
+        self.initTimeWindow()
 # Set texts printed at bottom of sceen as help for different actions
         self.main_text = "Main module: on right window choose data set to be "\
             + "plotted, Numpad+/Numpad- to change amplitudes; "\
@@ -172,23 +220,26 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
         self.mute_before_text = "Mute before module: left click and keep "\
             + "pressed for each partial line. Release to accept. Right click "\
             + "to finish (point is used). Data are muted before the line drawn"
-        self.spectrum_text = "Mark low-cut with left mouse, keep pressed and "\
-            + "release at high-cut. Point on negative horizontal axis means "\
-            + "that corresponding filter is not applied"
+        self.spectrum_text = "Frequency filter: drag with left mouse to "\
+            + "choose the pass band, then drag the band or its edges to "\
+            + "adjust it. Band starting left of 0 Hz: no low-cut; ending "\
+            + "right of the last frequency: no high-cut. Right click or "\
+            + "Enter: accept; Esc: cancel"
         self.fk_text = "Pull slider left of screen to desired velocity and "\
             + "release mouse to accept velocity, or simply click on slider "\
             + "if default velocity is ok."
         self.trace_filter_text = "Click on trace to be filtered"
         self.inver_text = "Inversion results: to return to seismograms click "\
-            + "on file in right window; Press C to change color scale and "\
-            + "maximum plotted depth"
+            + "on file in right window; mouse click to continue and define"\
+            + "other plotting type or exit with cancel in dialog box"
         self.cpick_text = "Correlation picking: Do one first manual pick on "\
             + "good trace; Right click = cancel"
         self.falseCol_text = "Chose up to 3 indicators for false colour plot"
         self.animate_text = "Animation of spatial wave image. To return to "\
             + "seismograms click on file in right window"
 
-        self.help = QtWidgets.QLabel(self)
+        # self.help = QtWidgets.QLabel(self)
+        self.help = None
         self.setHelp(self.main_text)
 
 

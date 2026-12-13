@@ -66,12 +66,17 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QSlider, QLabel, QRadioButton, QButtonGroup)
 from PyQt5.QtGui import QWindow
 import numpy as np
+import sys
 from .data.files import Files
 from .data.data import Data
 from .data.geometry import Geometry
+from .data.auto_geometry import create_geometry_files
 from .data.traces import Traces
 from .utilities.utilities import Utilities
 from .plotting.refraPlot import Window
+from .plotting.render import TRACE_STYLE
+from .plotting.quit_dialog import QuitDialog, save_options, save_selected
+from .version import APP_NAME
 
 # # The next two lines may have to be modified:
 # #  SYS_PATH is the folder where all python program files are located
@@ -94,12 +99,42 @@ from .plotting.refraPlot import Window
 # if SYS_PATH not in sys.path:
 #     sys.path.append(SYS_PATH)
 
+# After "application finished", the process ends at the latest after this
+# delay (milliseconds), even if an interactive loop still runs
+EXIT_GRACE_MS = 3000
+
+
+def hard_exit(code=0):
+    """End the process now (output flushed): last resort after quitting."""
+    print(f"{APP_NAME}: forced end of the process (an action was still "
+          "waiting for the mouse)")
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except Exception:
+            pass
+    os._exit(code)
+
 
 class Main(QtWidgets.QWidget):
     """
     Main class for PyRefra
 
     """
+
+    @property
+    def function(self):
+        """Action running ("main" if none), e.g. "manual_pick"."""
+        return self.__dict__.get("_function", "main")
+
+    @function.setter
+    def function(self, value):
+        self.__dict__["_function"] = value
+# Picking actions get the crosshair cursor on the seismogram. Before the
+# data window exists, self.window is still the QWidget method window()
+        window = self.__dict__.get("window")
+        if window is not None and hasattr(window, "updatePickCursor"):
+            window.updatePickCursor()
 
     def __init__(self, top, dir0=None):
         """
@@ -177,6 +212,17 @@ class Main(QtWidgets.QWidget):
         self.window.t_Gain.triggered.connect(self.window.tGain)
         self.window.d_Gain.triggered.connect(self.window.dGain)
         self.window.Agc.triggered.connect(self.window.AGC)
+# Trace style: coloured traces, or thin black traces filled black (Sardine)
+        self.window.trace_style = TRACE_STYLE
+        self.window.plotMenu.addSeparator()
+        self.window.BlackTraces = self.window.plotMenu.addAction(
+            "Black traces (Sardine style)")
+        self.window.BlackTraces.setCheckable(True)
+        self.window.BlackTraces.setChecked(TRACE_STYLE == "black")
+        self.window.BlackTraces.setToolTip(
+            "Thin black traces with the positive part filled black; "
+            "unchecked: coloured traces")
+        self.window.BlackTraces.toggled.connect(self.window.setTraceStyle)
 # Actions for menu Utilities
         self.window.PModel.triggered.connect(self.utilities.pModel)
         self.window.SModel.triggered.connect(self.utilities.sModel)
@@ -211,6 +257,32 @@ class Main(QtWidgets.QWidget):
             self.window.PlotCalculatedTimes.setEnabled(True)
         self.window.StorePicks.triggered.connect(self.traces.storePicks)
         self.window.StoreGimli.triggered.connect(self.traces.saveGimli)
+# Menu Interpret, after menu Picking
+        self.window.interpretMenu = QtWidgets.QMenu("Interpret",
+                                                    self.window.menubar)
+        self.window.menubar.insertMenu(self.window.Filter.menuAction(),
+                                       self.window.interpretMenu)
+        self.window.InterceptTimes = self.window.interpretMenu.addAction(
+            "Intercept times")
+        self.window.InterceptTimes.setToolTip(
+            "Draw the hodochrones of chosen shots on their picks and build "
+            "the layers below the shots (intercept-time method)")
+        # self.window.InterceptTimes.triggered.connect(
+        #     self.utilities.interceptTimes)
+# Time-term methods (GRM: menu only for now, greyed out)
+        self.window.timeTermMenu = self.window.interpretMenu.addMenu(
+            "Time terms")
+        self.window.PlusMinus = self.window.timeTermMenu.addAction(
+            "Plus-Minus")
+        self.window.PlusMinus.setToolTip(
+            "Plus-minus method (two layers) on a reciprocal pair of shots")
+        self.window.PlusMinus.triggered.connect(self.utilities.plusMinus)
+        act = self.window.timeTermMenu.addAction("GRM (not implemented yet)")
+        act.setEnabled(False)
+# Tomography (and its checkerboard test) is an interpretation too
+        self.window.interpretMenu.addSeparator()
+        self.window.interpretMenu.addAction(self.window.Tomography)
+        self.window.interpretMenu.addAction(self.window.Checker)
 # Actions for menu Filter
         self.window.FrequencyFilter.triggered.connect(self.utilities.filterAll)
         self.window.FiltTrace.triggered.connect(self.utilities.filterTrace)
@@ -548,6 +620,9 @@ class Main(QtWidgets.QWidget):
                 self.dir_end = ""
                 self.config = False
         self.files = Files(self.dir0)
+# If receivers.geo or shots.geo is missing, propose to create it from the
+# coordinates stored in the data headers
+        create_geometry_files(self.files)
         self.function = "file_open"
         self.files.get_files()
         self.geo = Geometry()
@@ -658,31 +733,34 @@ class Main(QtWidgets.QWidget):
 
     def close_app(self):
         """
-        Finishes application:
-            Stores picks into file pick.dat
-            Stores information concerning possibly modified traces (muted or
-                sign-inversed)
-            Deletes unneeded folder if tomography was calculated
-            Closes window
+        Finishes application (File > Quit, close button of the window,
+        CTRL-C), after the dialog "Are you sure you want to quit?" in which
+        the user chooses what to save:
+            picks (picks.dat, picks.sgt), modified traces (muted or
+            sign-inversed, receivers_modify.dat), the current plot, the
+            intercept-time and plus-minus interpretations
+        Then deletes the unneeded folder if tomography was calculated and
+        closes the windows.
+
+        Returns True if the application was closed, False if cancelled.
         """
-        answer = self.test_function()
-        if not answer:
-            return
-        choice = QtWidgets.QMessageBox.question(
-            None, "Confirm", "Are you sure?",
-            QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No)
-        if choice == QtWidgets.QMessageBox.Yes:
-            if max(self.traces.amplitudes) != self.window.general_sign:
-                if os.path.exists("receivers_modify.dat"):
-                    os.remove("receivers_modify.dat")
-                with open("receivers_modify.dat", "w") as fh:
-                    for i in range(self.traces.number_of_traces):
-                        if self.traces.amplitudes[i] !=\
-                                self.window.general_sign:
-                            a = self.traces.amplitudes[i]\
-                                * self.window.general_sign
-                            rec = self.traces.receiver[i]
-                            fh.write(f"{rec} {a:0.0f}\n")
+        if getattr(self, "quitting", False):
+            return False
+        dlg = QuitDialog(save_options(self), self.window)
+        choice = dlg.exec_()
+        if choice == QuitDialog.SAVE_QUIT:
+            errors = save_selected(self, dlg.selected())
+            if errors:
+                again = QtWidgets.QMessageBox.warning(
+                    self.window, f"Quit {APP_NAME}",
+                    "Some files could not be saved:\n\n" + "\n".join(errors)
+                    + "\n\nQuit anyway?",
+                    QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
+                    QtWidgets.QMessageBox.No)
+                if again != QtWidgets.QMessageBox.Yes:
+                    return False
+        if choice in (QuitDialog.SAVE_QUIT, QuitDialog.QUIT):
+            self.quitting = True
             print("application finished")
             if self.utilities.w_tau:
                 self.utilities.w_tau.close()
@@ -698,16 +776,45 @@ class Main(QtWidgets.QWidget):
                 self.window.w_anim.close()
             if self.window.w_picks:
                 self.window.w_picks.close()
-            if np.amax(self.traces.npick) > 0:
-                self.traces.storePicks()
+# Other windows that may have been opened (pseudo-velocities, checkerboard
+# test, ShaVi model) and any figure opened through matplotlib.pyplot, so that
+# no empty matplotlib window stays on the screen
+            for name in ("w_pseudo", "w_check", "w_shavi"):
+                w = getattr(self.utilities, name, None)
+                if w is not None:
+                    w.close()
+            try:
+                import matplotlib.pyplot as plt
+                plt.close("all")
+            except Exception:
+                pass
             try:
                 os.rmdir(self.utilities.path)
             except:
                 pass
             self.window.close()
             QtWidgets.QApplication.quit()
+            self.stop_interactive_loops()
+# Safety net: an interactive loop of PyRefra that is still running keeps the
+# process (and the terminal, e.g. Git Bash) blocked after "application
+# finished". Its processEvents() still runs timers: end the process if it is
+# still alive after a few seconds (picks and files are already saved).
+            QtCore.QTimer.singleShot(EXIT_GRACE_MS, hard_exit)
             return True
         return False
+
+    def stop_interactive_loops(self):
+        """
+        End the waiting loops of the interactive actions (picking, moving
+        picks, rectangle, line, click waits: "while self.end is False:
+        processEvents()"), which would otherwise keep running after the
+        application has been closed.
+        """
+        for obj, flags in ((self.window, ("end", "released", "clicked")),
+                           (self.utilities, ("end",))):
+            for flag in flags:
+                setattr(obj, flag, True)
+        self.function = "main"
 
 
 class Dialog(QtWidgets.QWidget):

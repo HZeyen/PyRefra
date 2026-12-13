@@ -94,6 +94,7 @@ class ProcessingMixin:
             return
         self.gain = "tnorm"
         self.trace_norm = True
+        self.syncTraceNorm()
         self.t_Gain.setEnabled(True)
         self.t_Norm.setEnabled(False)
         self.d_Gain.setEnabled(True)
@@ -121,6 +122,7 @@ class ProcessingMixin:
             self.time_gain = float(results[0])
             self.gain = "time"
             self.trace_norm = True
+            self.syncTraceNorm()
             self.t_Gain.setEnabled(True)
             self.t_Norm.setEnabled(True)
             self.d_Gain.setEnabled(True)
@@ -148,6 +150,7 @@ class ProcessingMixin:
             self.dist_gain = float(results[0])
             self.gain = "dist"
             self.trace_norm = False
+            self.syncTraceNorm()
             self.t_Gain.setEnabled(True)
             self.t_Norm.setEnabled(True)
             self.d_Gain.setEnabled(True)
@@ -176,6 +179,7 @@ class ProcessingMixin:
             self.n_agc_win = int(self.agc_window/self.data.dt)
             self.gain = "agc"
             self.trace_norm = True
+            self.syncTraceNorm()
             self.t_Gain.setEnabled(True)
             self.t_Norm.setEnabled(True)
             self.d_Gain.setEnabled(True)

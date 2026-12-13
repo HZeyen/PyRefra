@@ -115,11 +115,8 @@
     </property>
     <addaction name="PModel"/>
     <addaction name="SModel"/>
-    <addaction name="Tomography"/>
-    <addaction name="Checker"/>
     <addaction name="Envelopes"/>
     <addaction name="TauP"/>
-    <addaction name="falseCol"/>
     <addaction name="separator"/>
     <addaction name="TraceSign"/>
     <addaction name="ChangeSign"/>
@@ -138,6 +135,7 @@
     <addaction name="AmpPicks"/>
     <addaction name="StaLta"/>
     <addaction name="CorrelationPicks"/>
+    <addaction name="falseCol"/>
     <addaction name="separator"/>
     <addaction name="MovePicks"/>
     <addaction name="Uncertainty_change"/>

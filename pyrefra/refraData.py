@@ -4645,7 +4645,7 @@ class Utilities:
                 self.cell_rays = np.array(self.mgr.inv.cell_rays)
                 self.ncover = np.sum(self.cell_rays, axis=0)
                 nchi = self.cell_rays.shape[0]
-                with open(os.path.join(self.p_aim, "vel&cover.txt"), "w")\
+                with open(os.path.join(self.p_aim, "vel_cover.txt"), "w")\
                         as fo:
                     fo.write("   X     Z     V     L_cum     nRay_cum   "
                              + f"{nchi} x nRay\n")

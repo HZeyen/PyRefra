@@ -38,8 +38,11 @@ class ZoomMixin:
         if DEFAULT_TIME_WINDOW is None:
             return
         n = self.timeWindowSamples(DEFAULT_TIME_WINDOW)
+        self.nt_mn = 0
         self.nt_mx = n
+        self.zooms[0][2] = 0
         self.zooms[0][3] = n
+        self.time_plt_min = self.data.t0
         self.time_plt_max = self.data.t0+n*self.data.dt
 
     def setTimeWindow(self, tmax):
@@ -50,10 +53,19 @@ class ZoomMixin:
         """
         self.time_window = tmax
         n = self.timeWindowSamples(tmax)
-        self.zooms[0][2:4] = [0, n]
-        self.zooms[self.i_zooms][2:4] = [0, n]
-        self.nt_mn, self.nt_mx = 0, n
-        self.time_plt_min = self.data.t0
+        # self.nt_mn, self.nt_mx = 0, n
+        # self.zooms[0][2:4] = [0, n]
+        # self.zooms[self.i_zooms][2:4] = [0, n]
+        # self.time_plt_min = self.data.t0
+        if tmax == DEFAULT_TIME_WINDOW:
+            n0 = 0
+        else:
+            n0 = int(-self.data.t0/self.data.dt)
+        self.nt_mn, self.nt_mx = n0, n
+        self.zooms[0][2:4] = [n0, n]
+        self.zooms[self.i_zooms][2:4] = [n0, n]
+        self.nt_mn, self.nt_mx = n0, n
+        self.time_plt_min = 0.
         self.time_plt_max = self.data.t0+n*self.data.dt
         self.drawNew(True)
         self.setHelp(self.main_text)

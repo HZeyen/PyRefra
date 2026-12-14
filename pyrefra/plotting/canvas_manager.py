@@ -279,16 +279,6 @@ class CanvasMixin:
         if self.canvas:
             self.mplvl.removeWidget(self.canvas)
             self.canvas.close()
-#         row = getattr(self, "toolbar_row", None)
-#         if row is not None:
-# # Keep the check box (and its state) for the next tool bar row
-#             box = getattr(self, "trace_norm_box", None)
-#             if box is not None:
-#                 box.setParent(None)
-#             self.mplvl.removeWidget(row)
-#             row.deleteLater()
-#             self.toolbar_row = None
-#             self.toolbar = None
 # The canvas stays attached to its Figure (kept in self.figs) while its tool
 # bar is deleted below: forget the tool bar, else a later Figure.clear()
 # updates the deleted tool bar ("wrapped C/C++ object of type QAction has
@@ -550,10 +540,6 @@ class CanvasMixin:
         The help bar (HelpLabel) has a fixed height and never asks for more
         width, so a long text cannot change the size of the seismogram.
         """
-        # self.mplvl.removeWidget(self.help)
-        # self.help.close()
-        # self.help = QtWidgets.QLabel(self)
-        # self.help.setMaximumHeight(15)
         if not isinstance(getattr(self, "help", None), HelpLabel):
             old = getattr(self, "help", None)
             if old is not None:
@@ -563,6 +549,5 @@ class CanvasMixin:
         if self.mplvl.indexOf(self.help) < 0:
             self.mplvl.addWidget(self.help)
         self.help.show()
-        # self.help.setText(text)
         self.help.setHelpText(text)
         self.figs[self.fig_plotted].canvas.flush_events()

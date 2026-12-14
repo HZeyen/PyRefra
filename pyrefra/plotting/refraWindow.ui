@@ -113,19 +113,15 @@
     <property name="title">
      <string>Utilities</string>
     </property>
-    <addaction name="PModel"/>
-    <addaction name="SModel"/>
     <addaction name="Envelopes"/>
     <addaction name="TauP"/>
     <addaction name="separator"/>
-    <addaction name="TraceSign"/>
     <addaction name="ChangeSign"/>
-    <addaction name="Change_colors"/>
+    <addaction name="TraceSign"/>
     <addaction name="Animation"/>
     <addaction name="Attenuation"/>
     <addaction name="Pseudo_velocity"/>
     <addaction name="air_wave"/>
-    <addaction name="define_air_wave"/>
    </widget>
    <widget class="QMenu" name="Picking">
     <property name="title">
@@ -145,6 +141,26 @@
     <addaction name="PlotCalculatedTimes"/>
     <addaction name="StorePicks"/>
     <addaction name="StoreGimli"/>
+   </widget>
+   <widget class="QMenu" name="interpretMenu">
+    <property name="title">
+     <string>Interpret</string>
+    </property>
+    <widget class="QMenu" name="timeTermMenu">
+     <property name="title">
+      <string>Time terms</string>
+     </property>
+     <addaction name="PlusMinus"/>
+     <addaction name="GRM"/>
+    </widget>
+    <addaction name="PModel"/>
+    <addaction name="SModel"/>
+    <addaction name="separator"/>
+    <addaction name="InterceptTimes"/>
+    <addaction name="timeTermMenu"/>
+    <addaction name="separator"/>
+    <addaction name="Tomography"/>
+    <addaction name="Checker"/>
    </widget>
    <widget class="QMenu" name="Filter">
     <property name="title">
@@ -168,6 +184,7 @@
    <addaction name="plotMenu"/>
    <addaction name="Utilities"/>
    <addaction name="Picking"/>
+   <addaction name="interpretMenu"/>
    <addaction name="Filter"/>
    <addaction name="menuMute"/>
   </widget>
@@ -257,7 +274,7 @@
     <string/>
    </property>
    <property name="shortcut">
-    <string>Shift+T</string>
+    <string>T</string>
    </property>
   </action>
   <action name="PModel">
@@ -265,7 +282,7 @@
     <string>P_Model</string>
    </property>
    <property name="shortcut">
-    <string>Alt+P</string>
+    <string>Shift+P</string>
    </property>
   </action>
   <action name="StaLta">
@@ -273,7 +290,7 @@
     <string>STA_LTA</string>
    </property>
    <property name="shortcut">
-    <string>Shift+P</string>
+    <string>Alt+P</string>
    </property>
   </action>
   <action name="PlotPicks">
@@ -563,7 +580,7 @@
     <string>Save_ASCII</string>
    </property>
    <property name="shortcut">
-    <string>Shift+I</string>
+    <string>Alt+I</string>
    </property>
   </action>
   <action name="Tomography">
@@ -577,7 +594,7 @@
     <string>Tomography with Pygimli</string>
    </property>
    <property name="shortcut">
-    <string>T</string>
+    <string>Shift+T</string>
    </property>
   </action>
   <action name="StoreGimli">
@@ -588,7 +605,7 @@
     <string>Store Picks in Gimli format (file pics.sgt)</string>
    </property>
    <property name="shortcut">
-    <string>Shift+G</string>
+    <string>Ctrl+G</string>
    </property>
   </action>
   <action name="Modelled_arrivals">
@@ -646,7 +663,7 @@
     <string>Uncertainty change</string>
    </property>
    <property name="shortcut">
-    <string>Shift+U</string>
+    <string>Ctrl+U</string>
    </property>
   </action>
   <action name="zoom_In">
@@ -684,7 +701,7 @@
     <string>Wave animation</string>
    </property>
    <property name="shortcut">
-    <string>W</string>
+    <string>Alt+W</string>
    </property>
   </action>
   <action name="Save_SEG2">
@@ -801,9 +818,6 @@
    <property name="text">
     <string>Forward model</string>
    </property>
-   <property name="shortcut">
-    <string>Shift+M</string>
-   </property>
   </action>
   <action name="Run_Forward">
    <property name="text">
@@ -895,6 +909,39 @@
    </property>
    <property name="iconVisibleInMenu">
     <bool>false</bool>
+   </property>
+  </action>
+  <action name="InterceptTimes">
+   <property name="text">
+    <string>Intercept times</string>
+   </property>
+   <property name="toolTip">
+    <string>Draw the hodochrones of chosen shots on their picks and build the layers below the shots (intercept-time method)</string>
+   </property>
+   <property name="shortcut">
+    <string>Shift+I</string>
+   </property>
+  </action>
+  <action name="PlusMinus">
+   <property name="text">
+    <string>Plus-Minus</string>
+   </property>
+   <property name="toolTip">
+    <string>Plus-minus method (two layers) on a reciprocal pair of shots</string>
+   </property>
+   <property name="shortcut">
+    <string>Shift+M</string>
+   </property>
+  </action>
+  <action name="GRM">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>GRM (not implemented yet)</string>
+   </property>
+   <property name="shortcut">
+    <string>Shift+G</string>
    </property>
   </action>
  </widget>

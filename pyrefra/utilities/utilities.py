@@ -22,9 +22,6 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 from matplotlib import colors
 from matplotlib.gridspec import GridSpec
-from matplotlib.path import Path
-from matplotlib import tri
-from mpl_toolkits.axes_grid1 import make_axes_locatable
 import colorcet as cc
 from scipy.interpolate import griddata
 from scipy.interpolate import LinearNDInterpolator
@@ -371,7 +368,7 @@ class Utilities:
         signs = np.concatenate((mx_sig, mn_sig))
         positions = np.concatenate((max_pos, min_pos))
         values = np.concatenate((max_val, min_val))
-    # Order the concatenated vectors by positions
+# Order the concatenated vectors by positions
         iord = np.argsort(positions)
         pord = positions[iord]
         vord = values[iord]
@@ -429,11 +426,11 @@ class Utilities:
                 sig.append(sord[i])
             i = i1+1
         del max_pos, max_val, min_pos, min_val, iord, pord, vord, sord
-    # Transform lists to numpy arrays
+# Transform lists to numpy arrays
         pos = np.array(pos)
         val = np.array(val)
         sig = np.array(sig)
-    # Separate again relative maxima from relative minima
+# Separate again relative maxima from relative minima
         max_val = val[sig > 0]
         max_pos = pos[sig > 0]
         min_val = val[sig < 0]
@@ -606,7 +603,6 @@ class Utilities:
         while not finish:
             background = figure.canvas.copy_from_bbox(figure.bbox)
             x, t = self.window.followLine(True, n_lay_l, n_lay_r)
-            # if len(self.window.coor_x) <= 0:
             if len(x) <= 0:
                 print(f"{model}-wave model cancelled")
                 self.main.function = "main"
@@ -2138,9 +2134,6 @@ class Utilities:
         self.main.function = "velocity_filter"
         nk_el = 3
         xx = np.array(self.window.x)
-        # vt = np.zeros_like(np.transpose(self.window.v))
-        # for i in range(np.size(self.window.v,0)):
-        #     vt[:,i] = self.window.v[i,:]
         vt = np.transpose(self.window.v)
 # Extract traces recorded in negative direction, if there are more than 5
         ntrace_neg = np.size(np.where(xx < 0))
@@ -2975,25 +2968,6 @@ class Utilities:
                 f"{n_int} interface(s), {n_bh} borehole layer boundary(ies);"
                 f" smoothing across them x {self.interface_weight:g}")
 
-    def invCol(self):
-        """
-
-        Call function Inversion with code 67 (decimal ASCII code for letter
-        "C"). This gives the possibility to change color scale and/or depth
-        scale for plotting of inversion results
-
-        This function is called when "Utilities-> Change colors tomo" or "C"
-        is pressed.
-
-        Returns
-        -------
-        None.
-
-        """
-        self.main.function = "main"
-        self.inversion(code=67)
-        self.main.function = "main"
-
     def prepare_FWI(self):
         """
         Choice of output format for different Full-waveform inversions (FWI)
@@ -3357,30 +3331,6 @@ class Utilities:
 # number: (receiver number, receiver position, offset, file, trace)
         shot_traces = []
         sh_pos = []
-        # data = np.zeros((len(time_samples),
-        #                  len(self.traces.sht_pt_dict[sht_pts[0]]["file"])))
-        # with open("data.txt", "w") as fo:
-        #     for i, key in enumerate(sht_pts):
-        #         if key % nd_shot != 0:
-        #             continue
-        #         r = self.traces.sht_pt_dict[key]["receiver"][0]
-        #         tr = self.traces.sht_rec_dict[(key, r)]
-        #         sh_pos.append(self.traces.shot_pos[tr])
-        #         rec_pos_dir[i] = []
-        #         f_nr = []
-        #         tf_nr = []
-        #         r_nr = []
-        #         for k, f in enumerate(self.traces.sht_pt_dict[key]["file"]):
-        #             r = self.traces.sht_pt_dict[key]["receiver"][k]
-        #             tr = self.traces.sht_rec_dict[(key, r)]
-        #             if np.isclose(self.traces.offset[tr], 0.):
-        #                 continue
-        #             f = self.traces.sht_pt_dict[key]["file"][k]
-        #             t = self.traces.sht_pt_dict[key]["trace"][k]
-        #             f_nr.append(f)
-        #             tf_nr.append(t)
-        #             r_nr.append(r)
-        #             rec_pos_dir[i].append(self.traces.receiver_pos[tr])
         for key in sht_pts:
             if key % nd_shot != 0:
                 continue
@@ -3516,13 +3466,6 @@ class Utilities:
                 for j in range(data_p.shape[1]):
                     fo.write(f"{data_p[i,j]:0.3f} ")
                 fo.write("\n")
-        # w_shavi = newWindow("Shavi interpolated")
-        # figsha = w_shavi.fig
-        # _ = figsha.add_subplot(111)
-        # plt.imshow(data_p, extent=(Xi.min()-dx/2, Xi.max()+dx/2,
-        #                            -Zi.max()-dx/2, -Zi.min()+dx/2))
-        # plt.plot(points[:, 0], -points[:, 1], "k.", ms=1)
-        # plt.show()
 # Plot into the window's own figure (not with pyplot, which would open an
 # additional matplotlib window that stays open when PyRefra is closed)
         self.w_shavi = newWindow("Shavi interpolated")
@@ -3731,10 +3674,10 @@ class Utilities:
         if not answer:
             return
 
-        # Define input parameters
-        # Folder where to find picks and geometry files
-        # If vsp=True, z-coordinates are used for midpoint calculation, else
-        #              between x or y the one having the largest extent
+# Define input parameters
+# Folder where to find picks and geometry files
+# If vsp=True, z-coordinates are used for midpoint calculation, else
+#              between x or y the one having the largest extent
         res, okBut = self.main.dialog(
             ["Check if VSP configuration:\n  Z is main coordinate"],
             ["c"], [None], "Check if VSP configuration")
@@ -3745,9 +3688,9 @@ class Utilities:
         if res[0] > -1:
             vsp = True
         title = self.main.title
-        # Distance between cdp points
+# Distance between cdp points
         dmid = abs(self.traces.xcdp[1]-self.traces.xcdp[0])
-        # Distance between geophones or shot points (the smallest of both)
+# Distance between geophones or shot points (the smallest of both)
         if vsp:
             doff = self.geom.dz_geo
         else:
@@ -3790,7 +3733,7 @@ class Utilities:
             else:
                 dx_mid[i] = doff
 
-        # Read pick file. pick_min_time and pick_max_time are not used
+# Read pick file. pick_min_time and pick_max_time are not used
         with open("picks.dat", "r") as fh:
             lines = fh.readlines()
         pick_sht = []
@@ -4153,8 +4096,6 @@ class Utilities:
                        logScale=True, label='Synthetic model [m/s]',
                        ax=self.ax_forward, xlabel="Distance [m]",
                        ylabel="depth [m]", showBoundary=True)
-        # pg.viewer.mpl.drawSensors(self.ax_times, scheme.sensors(), diam=1.0,
-        #                           facecolor='white', edgecolor='black')
 
         results, okButton = self.main.dialog(
             ["Initial smoothing parameter (<0: optimize)",
@@ -4217,13 +4158,6 @@ class Utilities:
                               dPhi=0.01, lam=smooth, limits=[min_vel, max_vel],
                               lambdaFactor=s_fact)
 
-        # vest = mgr.invert(data=data, secNodes=3, paraMaxCellSize=5.
-        #                   maxIter=10,
-        #                   verbose=True, paraDepth=self.zmax_check,zWeight=0.)
-        # vest = mgr.invert(data=data, secNodes=3, paraMaxCellSize=5.,
-        #                   maxIter=10,
-        #                   verbose=True, paraDepth=self.zmax_check,zWeight=0.)
-        # np.testing.assert_array_less(mgr.inv.inv.chi2(), 0.8)
         mgr.showResult(cMin=min(vest), cMax=max(vest), logScale=True,
                        label='Inverse model [m/s]', ax=self.ax_inverse,
                        xlabel="Distance [m]", ylabel="depth [m]",
@@ -4235,46 +4169,8 @@ class Utilities:
                 m = (iz+ix) % 2 + 1
                 self.ax_inverse.plot([x1, x2, x2, x1, x1],
                                      [z1, z1, z2, z2, z1], "k")
-        # ax2, _ = pg.show(geom, ax=self.ax_inverse, fillRegion=False,
-        #                  regionMarker=False)
-        # rays = mgr.drawRayPaths(ax=self.ax_inverse, color="k", lw=0.3,
-        #                         alpha=0.5)
         mgr.showFit(firstPicks=True, ax=self.ax_times)
         self.w_check.show()
-
-    def air_wave_parameters(self):
-        """
-        Dialog box to define parameters for plotting the data around the
-        theoretical air wave arrival time.
-        The parameters defined are:
-            self.fair_min : low-cut frequency to eliminate seismic waves
-            self.vair_def : Theoretical air wave speed
-            self.dt_air : Time round theoretical air wave arrivels for which
-                            data are plotted (+/-self.dt_air)
-            self.dmin_air : Minimum offset for the air wave to be clearly
-                            visible
-
-        Returns
-        -------
-        bool
-            False if dialog was abandoned. Else True
-        """
-        labels = ["Low-cut frequency [Hz]",
-                  "Air-wave velocity [m/s]",
-                  "Signal length around theoretical arrival [ms]",
-                  "Minimum trace offset [m]"]
-        values = [1000, 340, 20, 5]
-        types = ["e", "e", "e", "e"]
-        results, okButton = self.main.dialog(labels, types, values,
-                                             "Air wave extraction")
-        if not okButton:
-            return False
-        self.fair_min = float(results[0])
-        self.vair_def = float(results[1])
-        self.dt_air = float(results[2])
-        self.dmin_air = float(results[3])
-
-        return True
 
     def air_wave(self):
         """
@@ -4316,80 +4212,6 @@ class Utilities:
         self.window.v_set = False
         self.window.drawNew(True)
         self.window.setHelp(self.window.main_text)
-# # If air wave parameters were not yet defined open the corresponding dialog box
-#         if not self.fair_min:
-#             ret = self.air_wave_parameters()
-#             if not ret:
-#                 print("Air-wave extraction cancelled")
-#                 self.main.function = "main"
-#                 return
-#         fmin = self.fair_min
-#         v_air = self.vair_def
-#         dt_max = self.dt_air/1000.
-#         dist_min = self.dmin_air
-# # Calculate number of samples to be plotted around air wave arrival
-#         n0 = int(abs(self.data.t0)/self.data.dt)
-#         ndt = int(dt_max/self.data.dt)
-#         ndt2 = 2*ndt+1
-# # Do high-pass filtering
-#         vt = np.transpose(np.copy(self.main.window.v))
-#         for i in range(vt.shape[1]):
-#             vt[:, i] = self.ffilter(vt[:, i], fmin, 0., self.data.dt)
-#         time = np.arange(-ndt, ndt+1, dtype=float)*self.data.dt
-# # Sort traces by absolute offset and eliminate traces at offset smaller than
-# # the defined minimum
-#         xx = np.abs(np.array(self.main.window.x))
-#         index = np.argsort(xx)
-#         xx = xx[index]
-#         ind = np.where(xx >= dist_min)[0]
-#         xxx = xx[ind]
-#         xx = np.copy(xxx)
-#         index = index[ind]
-#         nt = len(index)
-# # Extract samples around the theoretical air wave arrival
-#         amp_air = np.zeros((ndt2, nt+1))
-#         for i, ind in enumerate(index):
-#             i1 = int(xx[i]/(v_air*self.data.dt))-ndt+n0
-#             i2 = i1+ndt2
-#             amp_air[:, i] = vt[i1:i2, ind]*xx[i]**2
-# # Add a trace corresponding to the sum of all traces
-#         amp_air[:, -1] = np.sum(amp_air[:,:-1], axis=1)
-# # Draw seismogram of the extracted samples
-#         self.window.drawNew(False)
-#         ax = self.window.axes[self.window.fig_plotted]
-#         rec = np.arange(nt+1)
-#         # rec[:nt] = np.copy(xxx)
-#         rec[-1] = rec[-2]+2.
-#         self.window.seismogram(ax, time, rec, np.transpose(amp_air), fill=True,
-#                                amp=0.667, text_x="Offset [m]",
-#                                text_y="Time shift [s]", text_t="Air wave")
-#         self.window.setHelp("Trace line of air wave arrivals")
-# # Trace line following the real air wave arrivals
-#         x, t = self.window.followLine(True)
-#         if abs(x[1] -x[0]) > 1.:
-# # Calculate measured air wave speed and arrival time at zero offset
-#             air_time = t[0]-(t[1]-t[0])/(x[1]-x[0])*x[0]
-#             v_air = (x[1]-x[0])/(t[1]-t[0]+(x[1]-x[0])/v_air)
-#             print(f"Picked time: {air_time*1000:0.2f} ms")
-#             _ = QtWidgets.QMessageBox.information(
-#                 None, "Info",
-#                 f"Air-wave velocity: {v_air:0.1f} m/s\n\n"
-#                 f"Picked time: {air_time*1000:0.2f} ms",
-#                 QtWidgets.QMessageBox.Close)
-# # Write results to file air-arrivals.dat. If this file exists, append a line
-#             if exists("air-arrivals.dat"):
-#                 mode = "a"
-#             else:
-#                 mode = "w"
-#             with open("air-arrivals.dat", mode) as fo:
-#                 fo.write(f"{-air_time:0.4f}, {v_air:0.0f}, "
-#                          f"{self.window.plot_names[self.window.fig_plotted]}\n")
-#         else:
-#             print("Not saved")
-#         self.main.function = "main"
-#         self.window.v_set = False
-#         self.window.drawNew(True)
-#         self.window.setHelp(self.window.main_text)
 
     def get_click_position(self, ax):
         """

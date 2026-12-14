@@ -233,14 +233,10 @@ class Main(QtWidgets.QWidget):
         self.window.falseCol.triggered.connect(self.utilities.falseColour)
         self.window.TraceSign.triggered.connect(self.window.traceSign)
         self.window.ChangeSign.triggered.connect(self.window.changeSign)
-        self.window.Change_colors.triggered.connect(self.utilities.invCol)
         self.window.Animation.triggered.connect(self.window.animateLine)
         self.window.Attenuation.triggered.connect(self.utilities.atten_amp)
         self.window.Pseudo_velocity.triggered.connect(self.utilities.pseudo)
         self.window.air_wave.triggered.connect(self.utilities.air_wave)
-        self.window.define_air_wave.triggered.connect(self.utilities.air_wave_parameters)
-        self.window.air_wave.triggered.connect(self.utilities.air_wave)
-        self.window.define_air_wave.triggered.connect(self.utilities.air_wave_parameters)
 # Actions for menu Picking
         self.window.ManualPicks.triggered.connect(self.window.pickManual)
         self.window.AmpPicks.triggered.connect(self.window.ampPicks)
@@ -257,32 +253,10 @@ class Main(QtWidgets.QWidget):
             self.window.PlotCalculatedTimes.setEnabled(True)
         self.window.StorePicks.triggered.connect(self.traces.storePicks)
         self.window.StoreGimli.triggered.connect(self.traces.saveGimli)
-# Menu Interpret, after menu Picking
-        self.window.interpretMenu = QtWidgets.QMenu("Interpret",
-                                                    self.window.menubar)
-        self.window.menubar.insertMenu(self.window.Filter.menuAction(),
-                                       self.window.interpretMenu)
-        self.window.InterceptTimes = self.window.interpretMenu.addAction(
-            "Intercept times")
-        self.window.InterceptTimes.setToolTip(
-            "Draw the hodochrones of chosen shots on their picks and build "
-            "the layers below the shots (intercept-time method)")
+# Actions for menu Interpret (the menu is defined in refraWindow.ui)
         self.window.InterceptTimes.triggered.connect(
             self.utilities.interceptTimes)
-# Time-term methods (GRM: menu only for now, greyed out)
-        self.window.timeTermMenu = self.window.interpretMenu.addMenu(
-            "Time terms")
-        self.window.PlusMinus = self.window.timeTermMenu.addAction(
-            "Plus-Minus")
-        self.window.PlusMinus.setToolTip(
-            "Plus-minus method (two layers) on a reciprocal pair of shots")
         self.window.PlusMinus.triggered.connect(self.utilities.plusMinus)
-        act = self.window.timeTermMenu.addAction("GRM (not implemented yet)")
-        act.setEnabled(False)
-# Tomography (and its checkerboard test) is an interpretation too
-        self.window.interpretMenu.addSeparator()
-        self.window.interpretMenu.addAction(self.window.Tomography)
-        self.window.interpretMenu.addAction(self.window.Checker)
 # Actions for menu Filter
         self.window.FrequencyFilter.triggered.connect(self.utilities.filterAll)
         self.window.FiltTrace.triggered.connect(self.utilities.filterTrace)

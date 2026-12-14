@@ -300,8 +300,8 @@ class Data():
                     nrec_step = 0
                     time_add = 0.
                     interp = 1
-                    if n < 3:
-                        continue
+# Only file and shot numbers given (2 columns): shot number corrected, the
+#    missing columns keep their default values (no other correction)
                     if n > 2:
                         nrec_start = int(nums[2])
                     if n > 3:
@@ -323,8 +323,8 @@ class Data():
                             QtWidgets.QMessageBox.Close)
                         if answer == QtWidgets.QMessageBox.Close:
                             raise ValueError("Time correction error.\n")
+# Ignore: keep the correction and do not ask again for the following lines
                         check_dt = False
-                        sys.exit()
                     self.file_corr_dict[nf] = [nsht_corr, nrec_start,
                                                nrec_step, time_add, interp]
 

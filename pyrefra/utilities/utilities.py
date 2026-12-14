@@ -222,9 +222,6 @@ class Utilities:
         self.rays_flag = False
 # mesh_flag toggles plotting meshed or interpolated final model
         self.mesh_flag = False
-# extended_plot_flag True if tomography plot with all control subplots
-# If False: plot only final and starting model and covearage
-        self.extended_plot_flag = False
 # If cover_cumulated_flag is True, coverage is cumulated over iterations.
 # If not, plotted coverage corresponds to the one of the final model
         self.cover_cumulated_flag = True
@@ -2802,13 +2799,12 @@ class Utilities:
                     "Velocity color scale max [m/s]",
                     "Type of color scale:",
                     self.model_colors,
-                    "Plot all control windows",
                     "Show mesh cells on final model",
                     "Plot rays on final model"],
-                    ["l", "e", "e", "l", "b", "c", "c", "c"],
+                    ["l", "e", "e", "l", "b", "c", "c"],
                     [None, self.v_scale_min, self.v_scale_max, None,
-                     self.color_number, int(self.extended_plot_flag),
-                     int(self.mesh_flag), int(self.rays_flag)], "Plot parameters")
+                     self.color_number, int(self.mesh_flag),
+                     int(self.rays_flag)], "Plot parameters")
             if not okButton:
                 print("\n Inversion finished")
                 self.main.function = "main"
@@ -2829,9 +2825,8 @@ class Utilities:
                     color_scale = "specialP"
                 else:
                     color_scale = "specialS"
-            self.extended_plot_flag = int(results[5]) > -1
-            self.mesh_flag = int(results[6]) > -1
-            self.rays_flag = int(results[7]) > -1
+            self.mesh_flag = int(results[5]) > -1
+            self.rays_flag = int(results[6]) > -1
 
 # If color scales are negative (default in first dialog box), they are set
 #    to the quantiles rounded to the next 100 m/s
@@ -2879,404 +2874,54 @@ class Utilities:
             mesh = self.mgr.paraDomain
             cells = [np.array([[n.pos()[0], n.pos()[1]] for n in c.nodes()])
                      for c in mesh.cells()]
-            # result = InversionResult(
-            #     cells=cells, start_model=np.asarray(self.startModel),
-            #     final_model=np.asarray(self.endModel_all),
-            #     coverage=np.asarray(self.cover, dtype=float), rays=ray_paths,
-            #     cmap=cmp, levels=self.levels,
-            #     xlim=(self.xax_min, self.xax_max), zmax=self.zmax_plt,
-            #     shot_x=self.sx, rec_x=self.gx, t_obs=self.dat, t_calc=self.calc,
-            #     chi2=float(self.mgr.inv.chi2()),
-            #     chi2_history=list(self.mgr.inv.chi2History),
-            #     iterations=int(self.mgr.inv.inv.iter()),
-            #     smoothing=f"initial lambda = {self.smooth:g}, reduction factor "
-            #     + f"per iteration = {self.s_fact:.2f}, z-weight (vertical / "
-            #     + f"horizontal smoothing) = {self.zSmooth:.2f}"
-            #     + self._constraints_text(),
-            #     constraint_lines=list(self.constraint_lines),
-            #     sensors=self.sens[:, :2], title=self.main.title,
-            #     dir_start=self.main.dir_start, dir_end=self.main.dir_end,
-            #     show_rays=self.rays_flag, show_mesh=self.mesh_flag)
 
-            if self.extended_plot_flag:
-                try:
-                    self.figinv.clf()
-                except AttributeError:
-                    self.w_tomo = newWindow("Tomography results")
-                self.figinv = self.w_tomo.fig
-                self.gs = GridSpec(16, 13, figure=self.figinv)
-# Axis for final model
-                self.ax_mod = self.figinv.add_subplot(self.gs[:6, :])
-# Axis for initial model
-                self.ax_start = self.figinv.add_subplot(self.gs[8:11, 0:4])
-# Axis for ray and coverage plot
-                self.ax_rays = self.figinv.add_subplot(self.gs[13:16, 0:4])
-# Axis for measured travel time plot
-                self.ax_tt = self.figinv.add_subplot(self.gs[8:11, 5:8])
-# Axis for difference between measured and calculated travel times
-                self.ax_diff = self.figinv.add_subplot(self.gs[13:16, 5:8])
-# Axis for average differences of shot gathers and receiver gathers
-                self.ax_av_diff = self.figinv.add_subplot(self.gs[13:16, 9:12])
-# Axis for chi2-evolution
-                self.ax_chi = self.figinv.add_subplot(self.gs[8:11, 9:12])
-# Define ticks for horizontal and vertical axes of model plots
-# For horizontal axis, use sensor positions from pick file (picks.sgt")
-# For vertical axis suppose that the topmost values is zero, which implies that
-# the shot and receiver coordinates in files shots.geo and receivers.geo
-# have been shifted vertically such that the topmost of both is at 0m.
-# The reason for this is that PyGimly does not seem to invert for velocities
-# in grid cells at negative Z coordinates, although it seems to create those
-# Function Save_Gimli called at the beginning of this function takes care of
-# this.
-                self.ticks_x = self.window.set_ticks(np.min(self.sens),
-                                                     np.max(self.sens[:, 0]))
-                self.ticks_y = self.window.set_ticks(-self.zmax, 0.)
-# Define annotated levels of velocity color scales
-                self.levs = np.linspace(self.v_scale_min, self.v_scale_max, 20,
-                                    endpoint=True)
-
-# Plot starting model
-                pg.viewer.showMesh(pg.Mesh(
-                    self.mgr.paraDomain), data=self.startModel, ax=self.ax_start,
-                    cMap=cmp, cMin=self.v_scale_min, cMax=self.v_scale_max,
-                    logScale=False, orientation="vertical", label="Velocity [m/s]",
-                    fitView=False)
-                self.ax_start.set_xticks(self.ticks_x)
-                self.ax_start.set_yticks(self.ticks_y)
-                self.ax_start.set_xlim(left=self.xax_min, right=self.xax_max)
-                self.ax_start.set_xlabel("Distance [m]", fontsize=self.tick_size_sec)
-                self.ax_start.set_ylabel("Depth [m]", fontsize=self.tick_size_sec)
-                self.ax_start.tick_params(axis='both', labelsize=self.tick_size_sec)
-                self.ax_start.set_title("Starting model",
-                                        fontsize=self.tick_size_sec+2)
-                ax_xmin, ax_xmax = self.ax_start.get_xlim()
-                ax_ymin, ax_ymax = self.ax_start.get_ylim()
-                xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-                ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-                txt = self.ax_start.text(xtxt, ytxt, "B", horizontalalignment="left",
-                                         verticalalignment="bottom", fontsize=12)
-                txt.set_bbox(dict(facecolor="white"))
-# Share x and y axis parameters with ray plot and plot of final model
-                self.ax_rays.sharex(self.ax_start)
-                self.ax_mod.sharex(self.ax_start)
-                self.ax_rays.sharey(self.ax_start)
-                self.ax_mod.sharey(self.ax_start)
-                print("Starting model plotted")
-
-# Plot coverage and rays of final model
-                cov_min = np.min(self.cover[self.cover > -np.inf])
-                cov_max = np.max(self.cover[self.cover < np.inf])
-                cmp = cc.cm.fire_r
-                data = pg.RVector(self.cover)
-                data[np.isclose(data, 0.)] = np.nan
-                pg.viewer.showMesh(pg.Mesh(
-                    self.mgr.paraDomain), data=data, ax=self.ax_rays, cMap=cmp,
-                    cMin=cov_min, cMax=cov_max, orientation="vertical",
-                    label="coverage [m]", fitView=False)
-                rays = self.mgr.drawRayPaths(ax=self.ax_rays, color="black", lw=0.3,
-                                             alpha=0.5)
-                self.ax_rays.set_xticks(self.ticks_x)
-                self.ax_rays.set_yticks(self.ticks_y)
-                self.ax_rays.set_xlim(left=self.xax_min, right=self.xax_max)
-                self.ax_rays.set_xlabel("Distance [m]", fontsize=self.tick_size_sec)
-                self.ax_rays.set_ylabel("Depth [m]", fontsize=self.tick_size_sec)
-                self.ax_rays.tick_params(axis='both', labelsize=self.tick_size_sec)
-                self.ax_rays.set_title(self.cov_txt, fontsize=self.tick_size_sec+2)
-                ax_xmin, ax_xmax = self.ax_rays.get_xlim()
-                ax_ymin, ax_ymax = self.ax_rays.get_ylim()
-                xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-                ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-                txt = self.ax_rays.text(xtxt, ytxt, "C", horizontalalignment="left",
-                                        verticalalignment="bottom", fontsize=12)
-                txt.set_bbox(dict(facecolor="white"))
-                print("Rays plotted")
-# Interpolate coverage like final model
-                self.triang = tri.Triangulation(
-                    self.mesh_coor_all[:, 0], self.mesh_coor_all[:, 1])
-                isbad = np.isclose(self.cover, 0.)
-                self.mask = np.all(np.where(isbad[self.triang.triangles], True, False),
-                                   axis=1)
-                self.triang.set_mask(self.mask)
-# Plot final model
-                # if self.mesh_flag:
-                #     # data = pg.RVector(self.endModel)
-                #     pg.viewer.showMesh(pg.Mesh(
-                #         self.mgr.paraDomain), data=self.endModel, ax=self.ax_mod, cMap=cmp,
-                #         cMin=self.v_scale_min, cMax=self.v_scale_max, orientation="vertical",
-                #         label="Final model", fitView=False)
-                # else:
-                gci0 = self.ax_mod.tricontourf(
-                    self.triang, self.endModel_all, extend='both',
-                    levels=self.levels, colors=cols)
-# self.scheme contains all shot and receiver coordinates as well as measured
-# travel times, obtained at the beginning of the function from file picks.sgt
-                y = pg.y(self.scheme)
-# If there is topography present (not all receivers/shots at z=0), calculate
-# the outline of the model (z positions of shots and receivers and the two
-# corners of the base of the model) and define this outline as clipping path
-                if min(y) < 0:
-                    x = pg.x(self.scheme)
-                    x = np.array(list(x)+[max(x), min(x), min(x)])
-                    y = np.array(list(y)+[-self.zmax_plt, -self.zmax_plt, y[0]])
-                    clip = np.zeros((len(x), 2))
-                    clip[:, 0] = x
-                    clip[:, 1] = y
-# clip contains the coordinates of the clipping path. codes will contain the
-# way to connect clipping points (move to the first point of the path, draw
-# lines to all other points and finally close the path)
-                    codes = []
-                    Pat = Path
-                    codes += [Pat.MOVETO]
-                    codes += [Pat.LINETO]*(len(x)-2)
-                    codes += [Pat.CLOSEPOLY]
-# set clipping
-                    clip_path = Path(clip, codes)
-                    del x, clip
-                    self.ax_mod.set_clip_on(True)
-                    gci0.set_clip_path(clip_path, transform=self.ax_mod.transData)
-                    del y
-# Define positions of ticks along vertical axis such that 4 to 5 numbers are
-# plotted
-                dtk = round(self.zmax_plt/6., 0)
-                dtk = max(dtk, 1.)
-                ticks_y_mod = self.window.set_ticks(-self.zmax_plt, 0., dtick=dtk)
-# Plot color bar
-                if self.v_scale_max > 2000:
-                    ticks_vel = np.array([200, 500, 1000, 1500, 2000, 2500, 3000,
-                                          3500, 4000, 4500, 5000, 5500, 6000])
-                else:
-                    ticks_vel = np.array([200, 500, 750, 1000, 1250, 1500, 1750, 2000])
-                ticks_vel = ticks_vel[ticks_vel <= self.v_scale_max]
-                if ticks_vel[-1] < self.v_scale_max-100:
-                    ticks_vel = np.array(list(ticks_vel) + [self.v_scale_max])
-                self.ax_mod.set_aspect('equal', adjustable='box', anchor='W')
-                divider = make_axes_locatable(self.ax_mod)
-                cax = divider.append_axes("right", size="2%", pad=0.2)
-                cb = self.figinv.colorbar(
-                    gci0, cmap=cmp, cax=cax, format='%.0f', label="Velocity [m/s]",
-                    ticks=ticks_vel, orientation='vertical', aspect=25, shrink=0.9,
-                    extend='both')
-
-                cb.ax.tick_params(labelsize=10)
-                if self.rays_flag:
-                    _ = self.mgr.drawRayPaths(ax=self.ax_mod, color="black", lw=0.3,
-                                              alpha=0.5)
-# Cells of the inversion mesh (outlines only)
-                if self.mesh_flag:
-                    pg.viewer.mpl.drawMeshBoundaries(
-                        self.ax_mod, pg.Mesh(self.mgr.paraDomain), fitView=False,
-                        lw=0.2, color=(0.3, 0.3, 0.3, 0.8))
-                ticks_x_mod = self.window.set_ticks(self.xax_min, self.xax_max,
-                                                    ntick=10)
-                self.ax_mod.set_xticks(ticks_x_mod)
-                self.ax_mod.set_yticks(ticks_y_mod)
-                self.ax_mod.set_xlim(left=self.xax_min, right=self.xax_max)
-                self.ax_mod.grid(which='minor', axis='both', color="gray")
-                self.ax_mod.grid(which='major', axis='both', color="k")
-                self.ax_mod.set_xlabel("Distance [m]", fontsize=self.tick_size_mod)
-                self.ax_mod.set_ylabel("Depth [m]", fontsize=self.tick_size_mod)
-                self.ax_mod.tick_params(axis='both', labelsize=self.tick_size_mod)
-                self.ax_mod.set_ylim(-self.zmax_plt, 0)
-                self.ax_mod.set_title(
-                      f"Model velocities (min:{self.min_end:0.0f}, "
-                      + f"max:{self.max_end:0.0f})", fontsize=self.tick_size_mod+2)
-                ax_xmin, ax_xmax = self.ax_mod.get_xlim()
-                ax_ymin, ax_ymax = self.ax_mod.get_ylim()
-                self.ax_mod.text(
-                    ax_xmin, ax_ymax+(ax_ymax-ax_ymin)*0.01, self.main.dir_start,
-                    horizontalalignment="left", verticalalignment="bottom",
-                    fontsize=14)
-                self.ax_mod.text(
-                    ax_xmax, ax_ymax+(ax_ymax-ax_ymin)*0.01, self.main.dir_end,
-                    horizontalalignment="right", verticalalignment="bottom",
-                    fontsize=14)
-                xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-                ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-                txt = self.ax_mod.text(xtxt, ytxt, "A", horizontalalignment="left",
-                                       verticalalignment="bottom", fontsize=12)
-                txt.set_bbox(dict(facecolor="white"))
-                self.figinv.suptitle(self.main.title, fontsize=16, fontweight="heavy")
-                self.figinv.subplots_adjust(top=0.92)
-
-                print("Final model plotted")
-# Plot evolution of chi2
-                chi_ev = np.log10(np.array(self.mgr.inv.chi2History))
-                nit = len(chi_ev)
-                self.ax_chi.plot(np.arange(nit), chi_ev)
-                self.ax_chi.set_ylabel("log10(chi2)", fontsize=self.tick_size_sec)
-                self.ax_chi.set_xlabel("iteration #", fontsize=self.tick_size_sec)
-                self.ax_chi.set_title(f"smoothing:\nini: {int(self.smooth)}, "
-                                      + f"fac: {self.s_fact:0.2f}, "
-                                      + f"z: {self.zSmooth:0.2f}",
-                                      fontsize=self.tick_size_sec+2)
-                self.ax_chi.tick_params(axis='both', labelsize=self.tick_size_sec)
-                ticks_x_chi = self.window.set_ticks(1., nit, ntick=10, dtick=1)
-                self.ax_chi.set_xticks(ticks_x_chi)
-                ax_xmin, ax_xmax = self.ax_chi.get_xlim()
-                ax_ymin, ax_ymax = self.ax_chi.get_ylim()
-                self.ax_chi.set_ylim(0., ax_ymax)
-                xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-                ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-                txt = self.ax_chi.text(xtxt, ytxt, "F", horizontalalignment="left",
-                                       verticalalignment="bottom", fontsize=12)
-                txt.set_bbox(dict(facecolor="white"))
-#            self.ax_chi.tick_params(axis='both', labelsize=18)
-
-# Plot average traveltime differences for shots and receivers
-                self.ax_av_diff.plot(sxu, diff_mean_shots, label="shots")
-                self.ax_av_diff.plot(gxu, diff_mean_recs, label="receivers")
-                self.ax_av_diff.set_ylabel("Time misfit [ms]",
-                                           fontsize=self.tick_size_sec)
-                self.ax_av_diff.set_xlabel("Position [m]",
-                                           fontsize=self.tick_size_sec)
-                self.ax_av_diff.set_title("Average differences\ncalc.-meas. ",
-                                          fontsize=self.tick_size_sec+2)
-                self.ax_chi.tick_params(axis='both', labelsize=self.tick_size_sec)
-                self.ax_av_diff.grid(which='major', axis='x', color='k')
-                self.ax_av_diff.grid(which='major', axis='y', color='k')
-                self.ax_av_diff.grid(which='minor', axis='y', color='gray')
-                self.ax_av_diff.legend(bbox_to_anchor=(1, 1), loc="upper right")
-                ax_xmin, ax_xmax = self.ax_av_diff.get_xlim()
-                ax_ymin, ax_ymax = self.ax_av_diff.get_ylim()
-                xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-                ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-                txt = self.ax_av_diff.text(xtxt, ytxt, "G",
-                                           horizontalalignment="left",
-                                           verticalalignment="bottom", fontsize=12)
-                txt.set_bbox(dict(facecolor="white"))
-    #            self.ax_av_diff.tick_params(axis='both', labelsize=18)
-                print("Average differences plotted")
-
-# Plot measured travel times using the PyGimli utility
-                maxval1 = np.max(self.dat)
-                maxval2 = np.max(self.calc)
-                maxval = max(maxval1, maxval2)
-                minval = 0
-                ticks = self.window.set_ticks(minval, maxval, 8, 5.)
-                dmin = np.quantile(diff_abs, 0.01)
-                dmax = np.quantile(diff_abs, 0.99)
-                dext = max(dmax, -dmin)
-                dmax = dext
-                dmin = -dext
-                ticks_d = self.window.set_ticks(dmin, dmax, 8, 0.5)
-
-                gci1 = pg.viewer.mpl.dataview.drawVecMatrix(
-                    self.ax_tt, self.gx,  self.sx, self.dat, squeeze=True,
-                    logScale=False, cMin=0, cMax=maxval, aspect='equal',
-                    fitView=True)
-                self.ax_tt.set_aspect('equal', adjustable='box', anchor='C')
-                self.ax_tt.set_ylabel("Source positions [m]",
-                                      fontsize=self.tick_size_sec)
-                self.ax_tt.set_title("Measured travel times",
-                                     fontsize=self.tick_size_sec+2)
-                self.ax_tt.tick_params(axis='both', labelsize=self.tick_size_sec)
-                ax_xmin, ax_xmax = self.ax_tt.get_xlim()
-                ax_ymin, ax_ymax = self.ax_tt.get_ylim()
-                xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-                ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-                txt = self.ax_tt.text(xtxt, ytxt, "D", horizontalalignment="left",
-                                      verticalalignment="bottom", fontsize=12)
-                txt.set_bbox(dict(facecolor="white"))
-                _ = self.figinv.colorbar(gci1, ax=self.ax_tt, format='%.0f',
-                                 label="Times (ms)", ticks=ticks,
-                                 orientation='vertical', aspect=20)
-                print("Travel times plotted")
-
-# Plot differences between calculated and measured travel times using the
-#   Pygimli utility
-                gci3 = pg.viewer.mpl.dataview.drawVecMatrix(
-                    self.ax_diff, self.gx, self.sx, diff_abs, squeeze=True,
-                    cMap="seismic", logScale=False, cMin=dmin,
-                    cMax=dmax, aspect='equal', fitView=True)
-                self.ax_diff.set_aspect('equal', adjustable='box', anchor='C')
-                self.ax_diff.set_xlabel("Receiver positions [m]",
-                                        fontsize=self.tick_size_sec)
-                self.ax_diff.set_ylabel("Source positions [m]",
-                                        fontsize=self.tick_size_sec)
-                self.ax_diff.set_title(
-                    f"Misfit after {self.mgr.inv.inv.iter()} "
-                    + f"iterations:\nchi2={self.mgr.inv.chi2():0.2f}; "
-                    + f"abs_rms={self.mgr.inv.inv.absrms()*1000:0.1f}ms",
-                    fontsize=self.tick_size_sec+2)
-                self.ax_diff.tick_params(axis='both', labelsize=self.tick_size_sec)
-                ax_xmin, ax_xmax = self.ax_diff.get_xlim()
-                ax_ymin, ax_ymax = self.ax_diff.get_ylim()
-                xtxt = ax_xmin+(ax_xmax-ax_xmin)*0.02
-                ytxt = ax_ymin+(ax_ymax-ax_ymin)*0.05
-                txt = self.ax_diff.text(xtxt, ytxt, "E",
-                                        horizontalalignment="left",
-                                        verticalalignment="bottom", fontsize=12)
-                txt.set_bbox(dict(facecolor="white"))
-                _ = self.figinv.colorbar(gci3, ax=self.ax_diff, format='%.1f',
-                                 label="Calc - meas (ms)", ticks=ticks_d,
-                                 orientation='vertical', aspect=20)
-                print("Misfits plotted")
-
-# Plot title above the final model and store plot
-# If plot is done with automatic scaling, the name is
-#    inversion_results-auto.png
-#    if not, it is inversion_results.png. So, the automatic scaling is always
-#    stored, if scales are changed, only the last version is stored.
-#           self.window.figs[ip].suptitle(self.main.title, fontsize="xx-large",
-#                                         fontweight="heavy")
-            # self.figinv.suptitle(self.main.title, fontsize="xx-large",\
-            #                               fontweight="heavy")
-#        self.w_tomo.showMaximized()
-                plt.close(1)
-                self.w_tomo.show()
-                fig = self.w_tomo.fig
-            else:
 # Show the results in their own window (three tabs: model, inversion
 # progress, data). See plotting/inversion_results.py
-                import pygimli as pg
-                mesh = self.mgr.paraDomain
-                cells = [np.array([[n.pos()[0], n.pos()[1]] for n in c.nodes()])
-                         for c in mesh.cells()]
-                result = InversionResult(
-                    cells=cells, start_model=np.asarray(self.startModel),
-                    final_model=np.asarray(self.endModel_all),
-                    coverage=np.asarray(self.cover, dtype=float), rays=ray_paths,
-                    cmap=cmp, levels=self.levels,
-                    xlim=(self.xax_min, self.xax_max), zmax=self.zmax_plt,
-                    shot_x=self.sx, rec_x=self.gx, t_obs=self.dat, t_calc=self.calc,
-                    chi2=float(self.mgr.inv.chi2()),
-                    chi2_history=list(self.mgr.inv.chi2History),
-                    iterations=int(self.mgr.inv.inv.iter()),
-                    smoothing=f"initial lambda = {self.smooth:g}, reduction factor "
-                    + f"per iteration = {self.s_fact:.2f}, z-weight (vertical / "
-                    + f"horizontal smoothing) = {self.zSmooth:.2f}"
-                    + self._constraints_text(),
-                    constraint_lines=list(self.constraint_lines),
-                    sensors=self.sens[:, :2], title=self.main.title,
-                    dir_start=self.main.dir_start, dir_end=self.main.dir_end,
-                    show_rays=self.rays_flag, show_mesh=self.mesh_flag,
-                    shot_nr=_point_numbers(self.sx, self.geom.sht_dict),
-                    rec_nr=_point_numbers(self.gx, self.geom.rec_dict),
+            import pygimli as pg
+            mesh = self.mgr.paraDomain
+            cells = [np.array([[n.pos()[0], n.pos()[1]] for n in c.nodes()])
+                     for c in mesh.cells()]
+            result = InversionResult(
+                cells=cells, start_model=np.asarray(self.startModel),
+                final_model=np.asarray(self.endModel_all),
+                coverage=np.asarray(self.cover, dtype=float), rays=ray_paths,
+                cmap=cmp, levels=self.levels,
+                xlim=(self.xax_min, self.xax_max), zmax=self.zmax_plt,
+                shot_x=self.sx, rec_x=self.gx, t_obs=self.dat, t_calc=self.calc,
+                chi2=float(self.mgr.inv.chi2()),
+                chi2_history=list(self.mgr.inv.chi2History),
+                iterations=int(self.mgr.inv.inv.iter()),
+                smoothing=f"initial lambda = {self.smooth:g}, reduction factor "
+                + f"per iteration = {self.s_fact:.2f}, z-weight (vertical / "
+                + f"horizontal smoothing) = {self.zSmooth:.2f}"
+                + self._constraints_text(),
+                constraint_lines=list(self.constraint_lines),
+                sensors=self.sens[:, :2], title=self.main.title,
+                dir_start=self.main.dir_start, dir_end=self.main.dir_end,
+                show_rays=self.rays_flag, show_mesh=self.mesh_flag,
+                shot_nr=_point_numbers(self.sx, self.geom.sht_dict),
+                rec_nr=_point_numbers(self.gx, self.geom.rec_dict),
 # Smooth rays for the display, calculated only if asked for in the window
-                    smooth_rays_fn=partial(smooth_ray_paths, pg.Mesh(mesh),
-                                           np.array(self.endModel_all),
-                                           pg.DataContainer(self.mgr.fop.data)))
-                if self.w_tomo is not None:
-                    self.w_tomo.hide()
-                    self.w_tomo.deleteLater()
-                self.w_tomo = InversionResultsWindow(result)
-                self.w_tomo.showMaximized()
-                fig = self.w_tomo.model_page.fig
-                print("Results plotted")
-                QtWidgets.QApplication.processEvents()
+                smooth_rays_fn=partial(smooth_ray_paths, pg.Mesh(mesh),
+                                       np.array(self.endModel_all),
+                                       pg.DataContainer(self.mgr.fop.data)))
+            if self.w_tomo is not None:
+                self.w_tomo.hide()
+                self.w_tomo.deleteLater()
+            self.w_tomo = InversionResultsWindow(result)
+            self.w_tomo.showMaximized()
+            print("Results plotted")
+            QtWidgets.QApplication.processEvents()
+# Wait for a click in a figure or a key press before showing the plot
+# parameters dialog again, so that the results can be examined first
+            self.w_tomo.wait_for_user()
 
 #             self.window.Change_colors.setEnabled(True)
-            print("Waiting for click figure:", fig)
-            fig.waitforbuttonpress(timeout=-1)
-            print("Event processed")
 # Store plots. If plot is done with automatic scaling, the names start with
 #    inversion_results_auto, if not with inversion_results. So, the automatic
 #    scaling is always stored, if scales are changed, only the last version is
 #    stored.
-        if self.extended_plot_flag:
-            self.figinv.savefig(os.path.join(self.p_aim,
-                                "inversion_results.png"))
-        else:
+        if self.w_tomo is not None:
             self.w_tomo.save_figures(os.path.join(self.p_aim,
                                                   "inversion_results"))
 # Export final model and other information to input files for different FWI
@@ -3348,7 +2993,7 @@ class Utilities:
             print("\nNo FWI output written\n")
             return
         elif int(res[1]) == 0:
-            self.prepareSofi2D()
+            self.prepareSOFI2D()
         else:
             self.prepareShaVi()
 

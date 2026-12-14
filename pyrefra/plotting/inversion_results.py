@@ -231,6 +231,7 @@ class InversionProgress:
                     "Iteration 1 running...")
         else:
             self.history.append(chi2)
+            iteration = len(self.history)
             last = ", ".join(f"{c:.2f}" for c in self.history[-6:])
             if len(self.history) > 6:
                 last = "..., "+last
@@ -283,6 +284,8 @@ class _Page(QtWidgets.QWidget):
 class InversionResultsWindow(QtWidgets.QWidget):
     """Results of the tomography in three tabs (see module docstring)."""
 
+    closed = QtCore.pyqtSignal()
+
     def __init__(self, result):
         super().__init__()
         self.res = result
@@ -310,6 +313,32 @@ class InversionResultsWindow(QtWidgets.QWidget):
         self.draw_model_page()
         self.draw_progress_page()
         self.draw_data_page()
+
+    def closeEvent(self, event):
+        self.closed.emit()
+        super().closeEvent(event)
+
+    def wait_for_user(self):
+        """
+        Block (with the GUI running) until the user clicks in one of the
+        figures or presses a key, or until the window is closed.
+        """
+        loop = QtCore.QEventLoop()
+        self.closed.connect(loop.quit)
+        pages = (self.model_page, self.progress_page, self.data_page)
+        cids = []
+        for page in pages:
+            for name in ("button_press_event", "key_press_event"):
+                cids.append((page.canvas,
+                             page.canvas.mpl_connect(name,
+                                                     lambda ev: loop.quit())))
+        loop.exec_()
+        for canvas, cid in cids:
+            canvas.mpl_disconnect(cid)
+        try:
+            self.closed.disconnect(loop.quit)
+        except TypeError:
+            pass
 
 # ------------------------------------------------------------------ model
     def _model_controls(self):
@@ -474,7 +503,10 @@ class InversionResultsWindow(QtWidgets.QWidget):
         legend = (f"$\\chi^2$ = {res.chi2:.2f}\n"
                   f"RMS (L2) = {s['rms']:.2f} ms\n"
                   f"mean |calc-obs| (L1) = {s['l1']:.2f} ms\n"
-                  f"{s['n']} picks, {res.iterations} iterations")
+                  f"{s['n']} picks, {res.iterations} iterations\n"
+                  "Final velocities:\n"
+                  f"     min: {res.final_model.min():0.3f} [m/s]\n"
+                  f"     max: {res.final_model.max():0.3f} [m/s]")
         box = AnchoredText(legend, loc="lower right", prop=dict(size=9),
                            frameon=True)
 # White, slightly transparent box drawn above the model, rays, mesh and the

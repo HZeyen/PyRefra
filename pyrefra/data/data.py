@@ -300,8 +300,8 @@ class Data():
                     nrec_step = 0
                     time_add = 0.
                     interp = 1
-                    if n < 3:
-                        continue
+# Only file and shot numbers given (2 columns): shot number corrected, the
+#    missing columns keep their default values (no other correction)
                     if n > 2:
                         nrec_start = int(nums[2])
                     if n > 3:

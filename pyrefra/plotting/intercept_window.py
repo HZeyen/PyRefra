@@ -275,7 +275,7 @@ class InterceptTimesWindow(QtWidgets.QWidget):
                 b.setStyleSheet(
                     f"QPushButton {{background-color: {color[0]}; "
                     "color: white; font-weight: bold; padding: 4px; "
-                    "border-radius: 3px;}} QPushButton:pressed "
+                    "border-radius: 3px;} QPushButton:pressed "
                     "{background-color: #555555;}")
             b.clicked.connect(lambda _, f=slot: f())
             buttons.addWidget(b)

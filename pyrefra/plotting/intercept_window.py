@@ -30,6 +30,7 @@ from matplotlib.backends.backend_qt5agg import (
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import ListedColormap, Normalize
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 from PyQt5 import QtCore, QtGui, QtWidgets
 
 from ..utilities.intercept_times import (MAX_LAYERS, Branch, anchor_time,
@@ -51,13 +52,56 @@ LABEL_AT = 0.3
 VELOCITY_CMAP = "YlOrBr"
 
 
-def _shot_colors(xs):
-    """Colour of every shot position: viridis from left to right."""
-    cmap = colormaps["viridis"]
-    xs = np.asarray(xs, dtype=float)
-    span = xs.max() - xs.min()
-    rel = (xs - xs.min()) / span if span > 0 else np.zeros_like(xs)
-    return [cmap(0.85 * r) for r in rel]
+# Symbols of the shots (picks of the shot, and its hodochrone): forward
+# shots (left end) red, reverse shots (right end) dark blue; end shots
+# diamonds, offset shots (beyond the geophones) squares, intermediate shots
+# triangles in greys (darker to the left)
+FORWARD_COLOR = "#c0392b"
+REVERSE_COLOR = "#1a3a8a"
+SHOT_MARKERS = {"end": ("D", 4.), "offset": ("s", 4.), "inner": ("^", 4.5)}
+INNER_GREYS = (0.2, 0.6)
+
+
+def shot_marker(col, mk, ms):
+    """Marker keywords of the picks of a shot: offset shots hollow."""
+    hollow = mk == SHOT_MARKERS["offset"][0]
+    return {"marker": mk, "ms": ms, "ls": "none", "color": col, "mec": col,
+            "mfc": "none" if hollow else col, "mew": 1. if hollow else 0.5}
+
+
+def shot_styles(picks, shots, tol):
+    """
+    {shot: (colour, marker, size)}. The shot nearest the first geophone is
+    the forward end shot (red), the one nearest the last geophone the
+    reverse end shot (blue), on either side of it (an end shot is often
+    just beyond the spread). Other shots beyond the geophones are offset
+    shots: left forward (red), right reverse (blue). The remaining ones are
+    intermediate shots.
+    """
+    if not shots:
+        return {}
+    geo = np.concatenate([picks[n]["rec_x"] for n in shots])
+    g0, g1 = geo.min(), geo.max()
+    x = {n: picks[n]["x"] for n in shots}
+    first = min(shots, key=lambda n: (abs(x[n] - g0), n))
+    last = min(shots, key=lambda n: (abs(x[n] - g1), n))
+    ends = {first: FORWARD_COLOR, last: REVERSE_COLOR}
+    if first == last:
+        # one shot only: the end it is nearest to
+        ends = {first: FORWARD_COLOR if abs(x[first] - g0) <=
+                abs(x[first] - g1) else REVERSE_COLOR}
+    out = {n: (col, *SHOT_MARKERS["end"]) for n, col in ends.items()}
+    for n in shots:
+        if n not in ends and (x[n] < g0 - tol or x[n] > g1 + tol):
+            col = FORWARD_COLOR if x[n] < g0 else REVERSE_COLOR
+            out[n] = (col, *SHOT_MARKERS["offset"])
+    inner = sorted((n for n in shots if n not in out),
+                   key=lambda n: (x[n], n))
+    greys = np.linspace(*INNER_GREYS, len(inner)) if len(inner) > 1 else \
+        [np.mean(INNER_GREYS)] * len(inner)
+    for n, g in zip(inner, greys):
+        out[n] = (str(round(float(g), 3)), *SHOT_MARKERS["inner"])
+    return out
 
 
 def _shot_label(ns, p):
@@ -189,6 +233,7 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         self.replaced = None
         self.cursor = None
         self.colors = {}
+        self.styles = {}
         self.message = ""
         self.section = None
         self.ray_artists = []
@@ -223,8 +268,15 @@ class InterceptTimesWindow(QtWidgets.QWidget):
             QtCore.Qt.ScrollBarAlwaysOff)
 
         buttons = QtWidgets.QVBoxLayout()
-        for text, slot in self.button_list():
+        # (text, slot) or (text, slot, colour of the button)
+        for text, slot, *color in self.button_list():
             b = QtWidgets.QPushButton(text)
+            if color:
+                b.setStyleSheet(
+                    f"QPushButton {{background-color: {color[0]}; "
+                    "color: white; font-weight: bold; padding: 4px; "
+                    "border-radius: 3px;}} QPushButton:pressed "
+                    "{background-color: #555555;}")
             b.clicked.connect(lambda _, f=slot: f())
             buttons.addWidget(b)
         side = QtWidgets.QVBoxLayout()
@@ -285,9 +337,23 @@ class InterceptTimesWindow(QtWidgets.QWidget):
 
     def set_shots(self, shots):
         self.shots = sorted(shots, key=lambda n: (self.picks[n]["x"], n))
-        xs = [self.picks[n]["x"] for n in self.shots]
-        self.colors = dict(zip(self.shots, _shot_colors(xs)))
+        self.styles = shot_styles(self.picks, self.shots, self.tol)
+        self.colors = {n: s[0] for n, s in self.styles.items()}
         self.redraw(rescale=True)
+
+    def pick_style(self, ns):
+        """Marker keywords of the picks of shot ns."""
+        return shot_marker(*self.styles.get(
+            ns, (self.colors.get(ns, "k"), "o", 3.5)))
+
+    def star_style(self, ns, ms):
+        """Star of shot ns: black outline, hollow for offset shots."""
+        col = self.colors[ns]
+        if self.styles.get(ns, (None, None))[1] == SHOT_MARKERS["offset"][0]:
+            return {"marker": "*", "ms": ms, "color": col, "mfc": "none",
+                    "mec": col, "mew": 1.2}
+        return {"marker": "*", "ms": ms, "color": col, "mec": "k",
+                "mew": 0.5}
 
     def shown_branches(self):
         return [b for k, b in sorted(self.branches.items(),
@@ -466,12 +532,11 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         for ns in self.shots:
             p = self.picks[ns]
             alpha = 1. if active in (None, ns) else 0.2
-            ax.plot(p["rec_x"], p["t"], "o", ms=3.5, color=self.colors[ns],
-                    alpha=alpha, zorder=2)
+            ax.plot(p["rec_x"], p["t"], alpha=alpha, zorder=2,
+                    **self.pick_style(ns))
             ax.plot([p["x"]], [anchor_time(p["rec_x"], p["t"], p["x"],
                                            self.tol)],
-                    "*", ms=11, color=self.colors[ns], mec="k", mew=0.5,
-                    alpha=alpha, zorder=4)
+                    alpha=alpha, zorder=4, **self.star_style(ns, 11))
         ax.set_ylabel("t (s)")
         ax.tick_params(labelbottom=False)
         ax.grid(alpha=0.3)
@@ -480,6 +545,36 @@ class InterceptTimesWindow(QtWidgets.QWidget):
             title = (f"Drawing shot {self.current.shot+1} "
                      f"{direction_name(self.current.direction)}")
         ax.set_title(title, fontsize="medium")
+        self.draw_shot_legend(ax)
+
+    def draw_shot_legend(self, ax):
+        """Meaning of the pick symbols (kinds of shots present)."""
+        kinds = [("forward end shot", FORWARD_COLOR, "end"),
+                 ("reverse end shot", REVERSE_COLOR, "end"),
+                 ("forward offset shot", FORWARD_COLOR, "offset"),
+                 ("reverse offset shot", REVERSE_COLOR, "offset")]
+        present = set(self.styles.values())
+        handles = []
+        for label, col, kind in kinds:
+            mk, ms = SHOT_MARKERS[kind]
+            if (col, mk, ms) in present:
+                names = [n + 1 for n, s in self.styles.items()
+                         if s == (col, mk, ms)]
+                handles.append(Line2D(
+                    [], [], label=f"{label}: " + ", ".join(map(str, names)),
+                    **shot_marker(col, mk, ms)))
+        inner = [n for n in self.shots
+                 if self.styles[n][1] == SHOT_MARKERS["inner"][0]]
+        if inner:
+            mk, ms = SHOT_MARKERS["inner"]
+            handles.append(Line2D(
+                [], [], **shot_marker(str(np.mean(INNER_GREYS)), mk, ms),
+                label="intermediate shots: "
+                + ", ".join(str(n + 1) for n in inner)))
+        if handles:
+            ax.legend(handles=handles, fontsize="x-small",
+                      loc="lower center", title="shots", title_fontsize=
+                      "x-small")
 
     def _extension(self, b):
         """End of the dotted extension of a branch: farthest pick."""
@@ -565,9 +660,8 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         ax.plot(geo, np.zeros_like(geo), "v", ms=4, color="0.35",
                 clip_on=False, zorder=9)
         for n in self.shots:
-            ax.plot([self.picks[n]["x"]], [0.], "*", ms=12,
-                    color=self.colors[n], mec="k", mew=0.5, clip_on=False,
-                    zorder=10)
+            ax.plot([self.picks[n]["x"]], [0.], clip_on=False, zorder=10,
+                    **self.star_style(n, 12))
 
     def _label_position(self, x_min, x_max):
         """Centre of the widest gap between shots: room for the labels."""

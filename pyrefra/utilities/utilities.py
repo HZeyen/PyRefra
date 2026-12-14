@@ -460,7 +460,7 @@ class Utilities:
         if not win.choose_pair():
             return
         self.w_plus_minus = win
-        win.show()
+        win.showMaximized()
 
     def tauP(self):
         """

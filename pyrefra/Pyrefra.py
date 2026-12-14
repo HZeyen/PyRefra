@@ -267,8 +267,8 @@ class Main(QtWidgets.QWidget):
         self.window.InterceptTimes.setToolTip(
             "Draw the hodochrones of chosen shots on their picks and build "
             "the layers below the shots (intercept-time method)")
-        # self.window.InterceptTimes.triggered.connect(
-        #     self.utilities.interceptTimes)
+        self.window.InterceptTimes.triggered.connect(
+            self.utilities.interceptTimes)
 # Time-term methods (GRM: menu only for now, greyed out)
         self.window.timeTermMenu = self.window.interpretMenu.addMenu(
             "Time terms")

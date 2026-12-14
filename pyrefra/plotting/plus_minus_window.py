@@ -39,14 +39,17 @@ from PyQt5 import QtGui, QtWidgets
 
 from ..utilities.intercept_times import directions, ray_path
 from ..utilities.plus_minus import crossover_distance, plus_minus, report
-from .intercept_window import (HOVER_PIXELS, SECTION_TITLE, VELOCITY_CMAP,
-                               InterceptTimesWindow)
+from .intercept_window import (FORWARD_COLOR, HOVER_PIXELS, INNER_GREYS,
+                               REVERSE_COLOR, SECTION_TITLE, SHOT_MARKERS,
+                               VELOCITY_CMAP, InterceptTimesWindow)
 
-# Shots by role: forward (blue), reverse (red), their offset shots lighter,
-# centre grey; visible on the pale first layer and on the dark second one
+# Shots by role, as in the intercept-time window: forward red, reverse dark
+# blue; end shots diamonds, offset shots squares, centre shot grey triangles
 ROLES = ("A", "A'", "B", "B'", "C")
-ROLE_COLORS = {"A": "#1f4e9c", "A'": "#6fa0dc", "B": "#c0392b",
-               "B'": "#e88a7e", "C": "#666666"}
+ROLE_COLORS = {"A": FORWARD_COLOR, "A'": FORWARD_COLOR, "B": REVERSE_COLOR,
+               "B'": REVERSE_COLOR, "C": str(np.mean(INNER_GREYS))}
+ROLE_KINDS = {"A": "end", "A'": "offset", "B": "end", "B'": "offset",
+              "C": "inner"}
 ROLE_NAMES = {"A": "forward end shot", "A'": "forward offset shot",
               "B": "reverse end shot", "B'": "reverse offset shot",
               "C": "centre shot (V1 check)"}
@@ -199,8 +202,10 @@ class PlusMinusWindow(InterceptTimesWindow):
 
     def button_list(self):
         return (("Choose shots...", self.choose_pair),
-                ("Draw hodochrone of A...", lambda: self.draw_pair_branch(0)),
-                ("Draw hodochrone of B...", lambda: self.draw_pair_branch(1)),
+                ("Draw hodochrone of A...", lambda: self.draw_pair_branch(0),
+                 ROLE_COLORS["A"]),
+                ("Draw hodochrone of B...", lambda: self.draw_pair_branch(1),
+                 ROLE_COLORS["B"]),
                 ("Save...", self.save))
 
     def extra_controls(self):
@@ -247,8 +252,13 @@ class PlusMinusWindow(InterceptTimesWindow):
     def set_shots(self, shots):
         """Shots of the interpretation, coloured by role (not position)."""
         self.shots = [s for _, s in self.roles()]
-        self.colors = {s: ROLE_COLORS[r] for r, s in self.roles()}
+        self.styles = {s: (ROLE_COLORS[r], *SHOT_MARKERS[ROLE_KINDS[r]])
+                       for r, s in self.roles()}
+        self.colors = {s: st[0] for s, st in self.styles.items()}
         self.redraw(rescale=True)
+
+    def draw_shot_legend(self, ax):
+        """Legend by role instead (draw_picks)."""
 
     def roles(self):
         """[(role, shot)] of the chosen shots, in the order of ROLES."""
@@ -357,8 +367,8 @@ class PlusMinusWindow(InterceptTimesWindow):
             ax.set_title("Picks: " + ", ".join(
                 f"{r} = shot {s+1}" for r, s in self.roles())
                 + " (stars: shots)", fontsize="medium")
-        handles = [Line2D([], [], marker="o", ls="-", color=ROLE_COLORS[r],
-                          label=f"{r}: shot {s+1}, {ROLE_NAMES[r]}")
+        handles = [Line2D([], [], label=f"{r}: shot {s+1}, {ROLE_NAMES[r]}",
+                          **self.pick_style(s))
                    for r, s in self.roles()]
         for role, (x, t) in self.phantom_points().items():
             col = ROLE_COLORS[role]
@@ -490,8 +500,8 @@ class PlusMinusWindow(InterceptTimesWindow):
         slope, icpt = res.fit_line
         if np.isfinite(slope):
             xf = np.array([x.min(), x.max()])
-            handles += ax2.plot(xf, (slope * xf + icpt) * 1000, "-",
-                                color=TERM_COLORS[1], lw=1,
+            handles += ax2.plot(xf, (slope * xf + icpt) * 1000, "--",
+                                color=TERM_COLORS[1], lw=0.6,
                                 label=f"fit: V2 = {2/slope:.0f} m/s"
                                 if slope > 0 else "fit")
         present = [s for s in SOURCE_FILL if s in src]

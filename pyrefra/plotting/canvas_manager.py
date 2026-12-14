@@ -74,8 +74,8 @@ class HelpLabel(QtWidgets.QLabel):
 
 
 # Space kept around seismogram axes, in points (1/72 inch): enough for the
-# tick labels (e.g. "-0.100"), axis labels and title, which are drawn in
-# DejaVu Sans Mono with 18 and 20 pt fonts.
+# tick labels (e.g. "-0.100"), axis labels and title, which are drawn with
+# 18 and 20 pt fonts.
 SEISMOGRAM_MARGINS = {"left": 100., "right": 25., "bottom": 60., "top": 50.}
 
 

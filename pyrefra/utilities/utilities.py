@@ -441,6 +441,24 @@ class Utilities:
         del pos, val, sig, positions, signs, values
         return max_pos, max_val, min_pos, min_val
 
+    def interceptTimes(self):
+        """
+        Menu Interpret > Intercept times: choose shots, draw their
+        hodochrones on the picks and build the layer model below the shots.
+        """
+        picks = shot_picks(self.traces, self.geom, self.files)
+        if not picks:
+            _ = QtWidgets.QMessageBox.warning(
+                None, "Intercept times",
+                "No measured picks: pick first arrivals before interpreting.",
+                QtWidgets.QMessageBox.Ok)
+            return
+        win = InterceptTimesWindow(picks, dx=self.geom.dx_geo)
+        if not win.choose_shots():
+            return
+        self.w_intercept = win
+        win.showMaximized()
+
     def plusMinus(self):
         """
         Menu Interpret > Time terms > Plus-Minus: plus-minus method (two
@@ -460,7 +478,7 @@ class Utilities:
         if not win.choose_pair():
             return
         self.w_plus_minus = win
-        win.show()
+        win.showMaximized()
 
     def tauP(self):
         """

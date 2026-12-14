@@ -34,7 +34,6 @@ import os
 import numpy as np
 from PyQt5 import QtWidgets, QtGui
 from PyQt5.uic import loadUiType
-import matplotlib
 from matplotlib.colors import TABLEAU_COLORS
 from matplotlib.figure import Figure
 from .canvas_manager import CanvasMixin, newWindow  # noqa: F401
@@ -51,15 +50,6 @@ from .trace_table import TraceTableMixin
 from .view_state import ViewState, install_state_access
 from .zoom import ZoomMixin
 from ..version import APP_NAME
-
-# Font of all PyRefra graphs. DejaVu Sans Mono is shipped with matplotlib (same
-# look on every computer) and has a dotted zero, which avoids confusing 0 and O
-matplotlib.rcParams["font.family"] = "monospace"
-matplotlib.rcParams["font.monospace"] = ["DejaVu Sans Mono"]
-matplotlib.rcParams["mathtext.fontset"] = "custom"
-matplotlib.rcParams["mathtext.rm"] = "DejaVu Sans Mono"
-matplotlib.rcParams["mathtext.it"] = "DejaVu Sans Mono:italic"
-matplotlib.rcParams["mathtext.bf"] = "DejaVu Sans Mono:bold"
 
 # Ui_MainWindow, QMainWindow = loadUiType("refraWindow.ui")
 Ui_MainWindow, QMainWindow = loadUiType(

@@ -320,20 +320,16 @@ class InversionResultsWindow(QtWidgets.QWidget):
 
     def wait_for_user(self):
         """
-        Block (with the GUI running) until the user clicks in one of the
-        figures or presses a key, or until the window is closed.
+        Block (with the GUI running) until the user clicks in the model
+        figure or presses a key there, or until the window is closed.
         """
         loop = QtCore.QEventLoop()
         self.closed.connect(loop.quit)
-        pages = (self.model_page, self.progress_page, self.data_page)
-        cids = []
-        for page in pages:
-            for name in ("button_press_event", "key_press_event"):
-                cids.append((page.canvas,
-                             page.canvas.mpl_connect(name,
-                                                     lambda ev: loop.quit())))
+        canvas = self.model_page.canvas
+        cids = [canvas.mpl_connect(name, lambda ev: loop.quit())
+                for name in ("button_press_event", "key_press_event")]
         loop.exec_()
-        for canvas, cid in cids:
+        for cid in cids:
             canvas.mpl_disconnect(cid)
         try:
             self.closed.disconnect(loop.quit)

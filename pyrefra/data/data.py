@@ -323,8 +323,8 @@ class Data():
                             QtWidgets.QMessageBox.Close)
                         if answer == QtWidgets.QMessageBox.Close:
                             raise ValueError("Time correction error.\n")
+# Ignore: keep the correction and do not ask again for the following lines
                         check_dt = False
-                        sys.exit()
                     self.file_corr_dict[nf] = [nsht_corr, nrec_start,
                                                nrec_step, time_add, interp]
 

@@ -33,3 +33,18 @@ def test_six_columns(tmp_path, monkeypatch):
                             "6 6 0 0 -0.002 1\n23 21 0 0 0.0 1\n",
                             QtWidgets.QMessageBox.Ok)
     assert corr == {6: [6, 0, 0, -0.002, 1], 23: [21, 0, 0, 0., 1]}
+
+
+def test_big_time_correction_ignore_goes_on(tmp_path, monkeypatch):
+    """'Ignore' keeps the big correction and reads the following lines."""
+    corr = read_corrections(tmp_path, monkeypatch,
+                            "6 6 0 0 2.0 1\n23 21 0 0 0.0 1\n",
+                            QtWidgets.QMessageBox.Ignore)
+    assert corr == {6: [6, 0, 0, 2., 1], 23: [21, 0, 0, 0., 1]}
+
+
+def test_big_time_correction_close_stops(tmp_path, monkeypatch):
+    """'Close' stops: ValueError, turned into a program stop by the caller."""
+    with pytest.raises(ValueError):
+        read_corrections(tmp_path, monkeypatch, "6 6 0 0 2.0 1\n",
+                         QtWidgets.QMessageBox.Close)

@@ -37,6 +37,9 @@ from matplotlib.colors import BoundaryNorm, Normalize
 from matplotlib.figure import Figure
 from matplotlib.offsetbox import AnchoredText
 from matplotlib.ticker import MaxNLocator
+from matplotlib import colors, tri
+import matplotlib.pyplot as plt
+import colorcet as cc
 from PyQt5 import QtCore, QtWidgets
 
 # Width (in decades of coverage) over which the shading fades below cut-off
@@ -63,8 +66,6 @@ class InversionResult:
     final_model: Any            # velocity of every cell, final model
     coverage: Any               # summed ray length in every cell [m]
     rays: list                  # list of (n, 2) arrays: ray paths
-    cmap: Any                   # velocity colormap
-    levels: Any                 # velocity color levels
     xlim: tuple                 # horizontal extent [m]
     zmax: float                 # maximum plotted depth [m]
     shot_x: Any                 # shot position of every pick [m]
@@ -289,6 +290,20 @@ class InversionResultsWindow(QtWidgets.QWidget):
     def __init__(self, result):
         super().__init__()
         self.res = result
+# Velocity color scale of the model page: limits, index in model_colors,
+# colormap and color levels (changed with the controls of the model page).
+# Default limits are the 1% and 99% quantiles of the final model, rounded to
+# 50 m/s (minimum, upwards) and 100 m/s (maximum, downwards); if the maximum
+# is below 1600 m/s the rainbow scale is used instead of the special one
+        self.model_colors = ["Special P (cyan=1500)", "Special S (cyan=500)",
+                             "rainbow", "viridis", "seismic"]
+        final = np.asarray(result.final_model, dtype=float)
+        self.v_scale_min = np.ceil(np.quantile(final, 0.01)/50.)*50.
+        self.v_scale_max = int(np.quantile(final, 0.99)/100.)*100.
+        self.color_number = 2 if self.v_scale_max < 1600. else 0
+        self.cmap = None
+        self.levels = None
+        self.color_map()
         self.setWindowTitle("Tomography results")
         self.resize(1600, 1000)
         layout = QtWidgets.QVBoxLayout(self)
@@ -320,14 +335,23 @@ class InversionResultsWindow(QtWidgets.QWidget):
 
     def wait_for_user(self):
         """
-        Block (with the GUI running) until the user clicks in the model
-        figure or presses a key there, or until the window is closed.
+        Block (with the GUI running) until the user finishes with a right
+        click in the model figure or ESC, or until the window is closed.
         """
         loop = QtCore.QEventLoop()
+
+        def on_click(ev):
+            if ev.button == 3:
+                loop.quit()
+
+        def on_key(ev):
+            if ev.key == "escape":
+                loop.quit()
+
         self.closed.connect(loop.quit)
         canvas = self.model_page.canvas
-        cids = [canvas.mpl_connect(name, lambda ev: loop.quit())
-                for name in ("button_press_event", "key_press_event")]
+        cids = [canvas.mpl_connect("button_press_event", on_click),
+                canvas.mpl_connect("key_press_event", on_key)]
         loop.exec_()
         for cid in cids:
             canvas.mpl_disconnect(cid)
@@ -335,6 +359,112 @@ class InversionResultsWindow(QtWidgets.QWidget):
             self.closed.disconnect(loop.quit)
         except TypeError:
             pass
+
+    def vel_scale(self, ncol=128, scale="specialP"):
+        if "special" in scale:
+            cmp = colors.LinearSegmentedColormap.from_list(
+                'velocities',
+                ['violet', 'darkgreen', 'forestgreen', 'cyan', 'blue',
+                 'springgreen', 'lime', 'greenyellow', 'yellow', 'yellow',
+                 'gold', 'orange', 'orangered', 'red'], N=ncol)
+        elif "rainbow" in scale:
+            cmp = cc.cm.rainbow4
+        else:
+            cmp = plt.get_cmap(scale)
+
+        cmp.set_under('pink')
+        cmp.set_over('darkred')
+        cols = cmp(np.linspace(0, 1, ncol))
+        return cmp, cols
+
+    def color_map(self):
+        """
+        Calculate the colormap (self.cmap) and the color levels (self.levels)
+        from self.v_scale_min, self.v_scale_max and self.color_number.
+        Limits <= 0 are replaced by the quantiles of the models, rounded to
+        100 m/s. If the scale is not possible, a warning is shown and nothing
+        is changed.
+
+        Returns
+        -------
+        bool
+            True if the color scale has been changed.
+        """
+        res = self.res
+        color_number = self.color_number
+        color_scale = self.model_colors[color_number]
+        if "Special" in color_scale:
+            color_scale = "specialP" if "1500" in color_scale else "specialS"
+        ncol = 128
+        lin_scale = "special" not in color_scale
+        vmin, vmax = self.v_scale_min, self.v_scale_max
+        if vmin <= 0:
+            vmin = max(np.quantile(res.start_model, 0.01),
+                       np.quantile(res.final_model, 0.01))
+            vmin = np.ceil(vmin/100.)*100.
+        if vmax <= 0:
+            vmax = max(np.quantile(res.start_model, 0.99),
+                       np.quantile(res.final_model, 0.99))
+            vmax = int(vmax/100.)*100.
+        if vmax < 1600 and color_scale == "specialP":
+            QtWidgets.QMessageBox.warning(
+                self, "Warning", "Maximum velocity < 1600\nColor scale "
+                "changed to rainbow")
+            lin_scale = True
+            color_scale = "rainbow"
+            color_number = self.model_colors.index("rainbow")
+# Define color scale and colors for values above and below extreme scale values
+        cmp, _ = self.vel_scale(ncol=ncol, scale=color_scale)
+        if lin_scale:
+            levels = np.linspace(vmin, vmax, ncol)
+        else:
+            ncyan = int(ncol/16*4)
+            vcyan = 1500 if color_scale == "specialP" else 500
+            levels = np.array(list(np.linspace(vmin, vcyan, ncyan))
+                              + list(np.linspace(vcyan+1, vmax, ncol-ncyan)))
+        if np.any(np.diff(levels) <= 0):
+            QtWidgets.QMessageBox.warning(
+                self, "Warning", "The velocity limits are not possible for "
+                "this color scale (the minimum must be smaller than the "
+                "maximum and, for the special color scales, than "
+                "1500 m/s (P) or 500 m/s (S))")
+            return False
+        self.v_scale_min, self.v_scale_max = vmin, vmax
+        self.color_number = color_number
+        self.cmap, self.levels = cmp, levels
+        return True
+
+    def _change_colors(self, *args):
+        """
+        Apply the velocity limits and the colormap chosen in the controls of
+        the model page and redraw the page.
+        """
+        try:
+            vmin = float(self.ed_vmin.text())
+            vmax = float(self.ed_vmax.text())
+        except ValueError:
+            self._show_color_controls()
+            return
+        number = self.cmap_combo.currentIndex()
+        if (vmin, vmax, number) == (self.v_scale_min, self.v_scale_max,
+                                    self.color_number):
+            return
+        old = (self.v_scale_min, self.v_scale_max, self.color_number)
+        self.v_scale_min, self.v_scale_max, self.color_number = (
+            vmin, vmax, number)
+        if not self.color_map():
+            self.v_scale_min, self.v_scale_max, self.color_number = old
+        self._show_color_controls()
+        self.draw_model_page()
+
+    def _show_color_controls(self):
+        """Show the actual color scale (limits, colormap) in the controls."""
+        for w, text in ((self.ed_vmin, f"{self.v_scale_min:g}"),
+                        (self.ed_vmax, f"{self.v_scale_max:g}")):
+            w.setText(text)
+        self.cmap_combo.blockSignals(True)
+        self.cmap_combo.setCurrentIndex(self.color_number)
+        self.cmap_combo.blockSignals(False)
 
 # ------------------------------------------------------------------ model
     def _model_controls(self):
@@ -355,6 +485,11 @@ class InversionResultsWindow(QtWidgets.QWidget):
         self.cb_true.setToolTip("Same scale for distance and depth (no "
                                 "vertical exaggeration)")
         self.cb_true.setChecked(True)
+        self.cb_interp = QtWidgets.QCheckBox("interpolated")
+        self.cb_interp.setToolTip(
+            "Final model interpolated between the cell centres (triangulated"
+            " contour plot) instead of one color per cell")
+        self.cb_interp.setChecked(False)
         self.cb_shade = QtWidgets.QCheckBox("Shade by coverage")
         self.cb_shade.setToolTip("Final model faded where the coverage is "
                                  "below the cut-off")
@@ -378,9 +513,30 @@ class InversionResultsWindow(QtWidgets.QWidget):
         self.cut_label.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
                                      QtWidgets.QSizePolicy.Preferred)
         self.cut_label.setMinimumWidth(10)
+        self.ed_vmin = QtWidgets.QLineEdit()
+        self.ed_vmax = QtWidgets.QLineEdit()
+        for ed, name in ((self.ed_vmin, "minimum"), (self.ed_vmax, "maximum")):
+            ed.setFixedWidth(ed.fontMetrics().horizontalAdvance("00000")+14)
+            ed.setToolTip(f"{name.capitalize()} velocity of the color scale "
+                          "[m/s]; 0: calculated automatically")
+        self.cmap_combo = QtWidgets.QComboBox()
+        self.cmap_combo.addItems(self.model_colors)
+        self.cmap_combo.setToolTip("Color map of the velocity models")
+        self.cmap_combo.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.AdjustToContents)
+        self.cmap_combo.setSizePolicy(QtWidgets.QSizePolicy.Fixed,
+                                      QtWidgets.QSizePolicy.Fixed)
+        self._show_color_controls()
         for w in (self.cb_rays, self.cb_smooth, self.cb_mesh, self.cb_true,
-                  self.cb_shade):
+                  self.cb_interp):
             row.addWidget(w)
+        row.addWidget(QtWidgets.QLabel("   vmin:"))
+        row.addWidget(self.ed_vmin)
+        row.addWidget(QtWidgets.QLabel(" vmax:"))
+        row.addWidget(self.ed_vmax)
+        row.addWidget(QtWidgets.QLabel(" color map:"))
+        row.addWidget(self.cmap_combo)
+        row.addWidget(self.cb_shade)
         row.addWidget(QtWidgets.QLabel("   Coverage:"))
         row.addWidget(self.cov_kind)
         row.addWidget(QtWidgets.QLabel(" cut-off:"))
@@ -391,9 +547,13 @@ class InversionResultsWindow(QtWidgets.QWidget):
         self.cb_smooth.toggled.connect(self.update_model_page)
         self.cb_mesh.toggled.connect(self.update_model_page)
         self.cb_shade.toggled.connect(self.update_model_page)
+        self.cb_interp.toggled.connect(self.update_model_page)
         self.cb_true.toggled.connect(self._model_resize_draw)
         self.cov_kind.currentIndexChanged.connect(self._change_coverage)
         self.slider.valueChanged.connect(self.update_model_page)
+        self.ed_vmin.editingFinished.connect(self._change_colors)
+        self.ed_vmax.editingFinished.connect(self._change_colors)
+        self.cmap_combo.currentIndexChanged.connect(self._change_colors)
         return row
 
     def _set_coverage(self):
@@ -472,13 +632,13 @@ class InversionResultsWindow(QtWidgets.QWidget):
         fig.clear()
         axs = fig.subplots(3, 1, sharex=True, sharey=True)
         self.ax_start, self.ax_final, self.ax_cov = axs
-        levels = np.asarray(res.levels, dtype=float)
+        levels = np.asarray(self.levels, dtype=float)
 # Values outside the levels get the "under" and "over" colors of the colormap
-        self.vnorm = BoundaryNorm(levels, res.cmap.N, clip=False)
+        self.vnorm = BoundaryNorm(levels, self.cmap.N, clip=False)
 
 # Starting model
         pc = PolyCollection(res.cells, array=np.asarray(res.start_model),
-                            cmap=res.cmap, norm=self.vnorm, edgecolors="face",
+                            cmap=self.cmap, norm=self.vnorm, edgecolors="face",
                             linewidths=0.)
         self.ax_start.add_collection(pc)
         self._model_axes_setup(self.ax_start, "Starting model")
@@ -487,6 +647,12 @@ class InversionResultsWindow(QtWidgets.QWidget):
         self.pc_final = PolyCollection(res.cells, edgecolors="none",
                                        linewidths=0.)
         self.ax_final.add_collection(self.pc_final)
+# Interpolated final model (created when first needed) and white cover
+# whose opacity is the coverage shading in that case
+        self.tri_cs = None
+        self.shade_pc = PolyCollection(res.cells, edgecolors="none",
+                                       linewidths=0., zorder=2)
+        self.ax_final.add_collection(self.shade_pc)
         self._model_axes_setup(self.ax_final, "Final model")
         self.rays_lc = LineCollection(res.rays, colors="k", linewidths=0.3,
                                       alpha=0.5, zorder=4)
@@ -501,8 +667,8 @@ class InversionResultsWindow(QtWidgets.QWidget):
                   f"mean |calc-obs| (L1) = {s['l1']:.2f} ms\n"
                   f"{s['n']} picks, {res.iterations} iterations\n"
                   "Final velocities:\n"
-                  f"     min: {res.final_model.min():0.3f} [m/s]\n"
-                  f"     max: {res.final_model.max():0.3f} [m/s]")
+                  f"     min: {res.final_model.min():0.0f} m/s\n"
+                  f"     max: {res.final_model.max():0.0f} m/s")
         box = AnchoredText(legend, loc="lower right", prop=dict(size=9),
                            frameon=True)
 # White, slightly transparent box drawn above the model, rays, mesh and the
@@ -531,7 +697,7 @@ class InversionResultsWindow(QtWidgets.QWidget):
                         ha="left", va="bottom", fontsize=11)
                 ax.text(1., 1.01, res.dir_end, transform=ax.transAxes,
                         ha="right", va="bottom", fontsize=11)
-        sm = ScalarMappable(norm=self.vnorm, cmap=res.cmap)
+        sm = ScalarMappable(norm=self.vnorm, cmap=self.cmap)
 # Colour bars in axes of their own, placed by _layout_model
         self.model_axes = list(axs)
         self.model_caxes = [fig.add_axes([0.9, 0.1, 0.01, 0.2])
@@ -548,6 +714,8 @@ class InversionResultsWindow(QtWidgets.QWidget):
                          y=0.995, va="top")
         self.ve_text = fig.text(0.995, 0.005, "", ha="right", va="bottom",
                                 fontsize=10)
+        self.quit_text = fig.text(0.005, 0.005, "Press right mouse button to "
+                                  "quit", ha="left", va="bottom", fontsize=10)
         if getattr(self, "_ve_cid", None) is None:
             self._ve_cid = fig.canvas.mpl_connect(
                 "resize_event", self._model_resize)
@@ -652,9 +820,11 @@ class InversionResultsWindow(QtWidgets.QWidget):
     def update_model_page(self, *args):
         res = self.res
         cut = self.cutoff()
-        rgba = self.res.cmap(self.vnorm(np.asarray(res.final_model)))
+        rgba = self.cmap(self.vnorm(np.asarray(res.final_model)))
+        alpha = np.ones(len(rgba))
         if self.cb_shade.isChecked():
-            rgba[:, 3] = coverage_alpha(self.log_cov, cut)
+            alpha = coverage_alpha(self.log_cov, cut)
+            rgba[:, 3] = alpha
             per = "per m² of cell" if self.density else "per cell"
             self.cut_label.setText(
                 f"10^{cut:.2f} = {10**cut:.3g} m of rays {per}")
@@ -662,6 +832,7 @@ class InversionResultsWindow(QtWidgets.QWidget):
             self.cut_label.setText("(shading off)")
         self.slider.setEnabled(self.cb_shade.isChecked())
         self.pc_final.set_facecolor(rgba)
+        self._update_interpolated(alpha)
         self.rays_lc.set_segments(self._ray_paths())
         self.cb_smooth.setEnabled(self.cb_rays.isChecked()
                                   and self.res.smooth_rays_fn is not None)
@@ -670,6 +841,33 @@ class InversionResultsWindow(QtWidgets.QWidget):
         self.cut_line.set_ydata([cut, cut])
         self.cut_line.set_visible(self.cb_shade.isChecked())
         self.model_page.canvas.draw_idle()
+
+    def _update_interpolated(self, alpha):
+        """
+        Show the final model either cell by cell (pc_final) or interpolated
+        between the cell centres (triangulated contour plot, triangles
+        between cells without coverage left out). In the latter case the
+        coverage shading (opacity alpha of every cell) is done with a white
+        semi-transparent cover over the model.
+        """
+        interp = self.cb_interp.isChecked()
+        self.pc_final.set_visible(not interp)
+        if interp and self.tri_cs is None:
+            centers = np.array([np.mean(c, axis=0) for c in self.res.cells])
+            triang = tri.Triangulation(centers[:, 0], centers[:, 1])
+            isbad = np.isclose(np.asarray(self.res.coverage, dtype=float), 0.)
+            triang.set_mask(np.all(isbad[triang.triangles], axis=1))
+            self.tri_cs = self.ax_final.tricontourf(
+                triang, np.asarray(self.res.final_model, dtype=float),
+                levels=np.asarray(self.levels, dtype=float), cmap=self.cmap,
+                norm=self.vnorm, extend="both", zorder=1)
+        if self.tri_cs is not None:
+            self.tri_cs.set_visible(interp)
+        self.shade_pc.set_visible(interp)
+        if interp:
+            cover = np.ones((len(alpha), 4))
+            cover[:, 3] = 1.-alpha
+            self.shade_pc.set_facecolor(cover)
 
 # --------------------------------------------------------------- progress
     def draw_progress_page(self):
@@ -975,11 +1173,17 @@ class InversionResultsWindow(QtWidgets.QWidget):
             fig = page.fig
             old = fig.get_size_inches().copy()
             fig.set_size_inches(*size, forward=False)
+# The instruction to quit is for the screen only
+            hide = page is self.model_page
+            if hide:
+                self.quit_text.set_visible(False)
             if page is self.model_page:
                 self._model_resize()
             elif page is self.data_page:
                 self._layout_data()
             fig.savefig(f"{prefix}_{name}.png", dpi=120)
+            if hide:
+                self.quit_text.set_visible(True)
             fig.set_size_inches(*old, forward=False)
             if page is self.model_page:
                 self._model_resize()

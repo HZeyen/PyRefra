@@ -430,20 +430,6 @@ class Main(QtWidgets.QWidget):
                 if self.window.verticalSlider.isVisible() and \
                         event.key() == 16777220:
                     self.window.verticalSlider.setVisible(False)
-# Check whether the letter C has been types in tomography result window
-#       No idea why, but after typing C the first time, the event gets
-#       associated to 2 types of objects, rP.newWindow and PyQt5.QtGui.QWindow
-#       and the dialogue window appears again after plotting the tomography
-#       results with the new settings. Only when the object type is QWindow,
-#       the event should be accepted.
-# This works as long as only one key is pressed (so, do not press SHFT+C),
-# just "c"
-# if event.key() == 67 or event.key() == 16777248:
-        elif event.type() == QtCore.QEvent.KeyRelease and\
-                self.function == "inver":
-            if isinstance(obj, QWindow):
-                if event.key() == 67:
-                    self.utilities.invCol()
         return QtWidgets.QWidget.eventFilter(self, obj, event)
 
     def file_open(self):

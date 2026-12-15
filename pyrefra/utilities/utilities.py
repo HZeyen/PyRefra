@@ -190,10 +190,6 @@ class Utilities:
 # xax_min and xax_max will contain the limits of the x_axis for model plots
         self.xax_min = 0.
         self.xax_max = 0.
-# model_colors contains the color maps that may be used for model plots
-        self.model_colors = ["Special P (cyan=1500)", "Special S (cyan=500)",
-                             "rainbow", "viridis", "seismic"]
-        self.color_number = 0
 # smooth, s_fact and zSmooth contain default smoothing parameters for the
 #    inversion. Values may be modified interactively
         self.smooth = 200
@@ -2445,28 +2441,6 @@ class Utilities:
             traceback.print_stack(limit=12)
             return _orig_figure(*args, **kwargs)
         plt.figure = _traced_figure
-
-        def vel_scale(self, ncol=128, scale="specialP"):
-            if "special" in scale:
-                cmp = colors.LinearSegmentedColormap.from_list(
-                    'velocities',
-                    ['violet', 'darkgreen', 'forestgreen', 'cyan', 'blue',
-                     'springgreen', 'lime', 'greenyellow', 'yellow', 'yellow',
-                     'gold', 'orange', 'orangered', 'red'], N=ncol)
-            elif "rainbow" in scale:
-                cmp = cc.cm.rainbow4
-            else:
-                cmp = plt.get_cmap(scale)
-
-            cmp.set_under('pink')
-            cmp.set_over('darkred')
-            cols = cmp(np.linspace(0, 1, ncol))
-            return cmp, cols
-
-# If code == 0, color scale and maximum depth for model plot are calculated
-#    automatically
-        self.tick_size_mod = 12
-        self.tick_size_sec = 8
 # Store picks in Gimli format (picks.sgt)
         self.traces.saveGimli()
 # scheme contains the coordinates of shot and receiver points as  well as the
@@ -2794,144 +2768,55 @@ class Utilities:
 
 # Now, plot the results
 
-# Get parameters for inversion result plot
-# The velocity limits of the color scales are set to the predefined quantiles
-#C (initially 1% and 99%) rounded to the next 100 m/s above (min) and below.
-        self.v_scale_min = np.ceil(self.q1_end/50.)*50.
-        self.v_scale_max = int(self.q2_end/100.)*100.
-        if self.v_scale_max < 1600.:
-            self.color_number = 2
-        while True:
-            results, okButton = self.main.dialog(
-                    ["Limits of velocity color scale:\nIf min or max is 0, the"
-                     " corresponding limit \nof the color scale "
-                     "is calculated automatically\n",
-                    "Velocity color scale min [m/s]",
-                    "Velocity color scale max [m/s]",
-                    "Type of color scale:",
-                    self.model_colors,
-                    "Show mesh cells on final model",
-                    "Plot rays on final model"],
-                    ["l", "e", "e", "l", "b", "c", "c"],
-                    [None, self.v_scale_min, self.v_scale_max, None,
-                     self.color_number, int(self.mesh_flag),
-                     int(self.rays_flag)], "Plot parameters")
-            if not okButton:
-                print("\n Inversion finished")
-                self.main.function = "main"
-                if self.w_tomo is not None:
-                    self.w_tomo.close()
-                break
-
-            try:
-                self.v_scale_min = float(results[1])
-                self.v_scale_max = float(results[2])
-            except IndexError:
-                self.v_scale_min = 150
-                self.v_scale_max = 6000
-            self.color_number = int(results[4])
-            color_scale = self.model_colors[self.color_number]
-            if "Special" in color_scale:
-                if "1500" in color_scale:
-                    color_scale = "specialP"
-                else:
-                    color_scale = "specialS"
-            self.mesh_flag = int(results[5]) > -1
-            self.rays_flag = int(results[6]) > -1
-
-# If color scales are negative (default in first dialog box), they are set
-#    to the quantiles rounded to the next 100 m/s
-            self.main.function = "inver"
-            ncol = 128
-            if "special" in color_scale:
-                lin_scale = False
-            else:
-                lin_scale = True
-            if self.v_scale_min <= 0:
-                self.v_scale_min = max(self.q1_start, self.q1_end)
-                self.v_scale_min = np.ceil(self.v_scale_min/100.)*100.
-            if self.v_scale_max <= 0:
-                self.v_scale_max = max(self.q2_start, self.q2_end)
-                self.v_scale_max = int(self.v_scale_max/100.)*100.
-            if self.v_scale_max < 1600 and color_scale == "specialP":
-                _ = QtWidgets.QMessageBox.warning(
-                    None, "Warning", "Maximum velocity < 1600\nColor scale "
-                    + "changed to rainbow\nOnce the plot is finished, you may "
-                    + "press 'C' to change color scale",
-                    QtWidgets.QMessageBox.Close)
-                lin_scale = True
-                color_scale = "rainbow"
-# Define color scale and colors for values above and below extreme scale values
-            cmp, cols = vel_scale(self, ncol=ncol, scale=color_scale)
-            if lin_scale:
-                self.levels = np.linspace(self.v_scale_min, self.v_scale_max, 128)
-            else:
-                if color_scale == "specialP":
-                    ncyan = int(ncol/16*4)
-                    self.levels = list(np.linspace(self.v_scale_min, 1500, ncyan))
-                    self.levels += list(np.linspace(1501, self.v_scale_max,
-                                                    ncol-ncyan))
-                elif color_scale == "specialS":
-                    ncyan = int(ncol/16*4)
-                    self.levels = list(np.linspace(self.v_scale_min, 500, ncyan))
-                    self.levels += list(np.linspace(501, self.v_scale_max,
-                                                    ncol-ncyan))
-                else:
-                    self.levels = list(np.linspace(self.v_scale_min,
-                                                   self.v_scale_max, 128))
-                self.levels = np.array(self.levels)
-
-# Define grid for different partial figures
-            mesh = self.mgr.paraDomain
-            cells = [np.array([[n.pos()[0], n.pos()[1]] for n in c.nodes()])
-                     for c in mesh.cells()]
-
 # Show the results in their own window (three tabs: model, inversion
-# progress, data). See plotting/inversion_results.py
-            import pygimli as pg
-            mesh = self.mgr.paraDomain
-            cells = [np.array([[n.pos()[0], n.pos()[1]] for n in c.nodes()])
-                     for c in mesh.cells()]
-            result = InversionResult(
-                cells=cells, start_model=np.asarray(self.startModel),
-                final_model=np.asarray(self.endModel_all),
-                coverage=np.asarray(self.cover, dtype=float), rays=ray_paths,
-                cmap=cmp, levels=self.levels,
-                xlim=(self.xax_min, self.xax_max), zmax=self.zmax_plt,
-                shot_x=self.sx, rec_x=self.gx, t_obs=self.dat, t_calc=self.calc,
-                chi2=float(self.mgr.inv.chi2()),
-                chi2_history=list(self.mgr.inv.chi2History),
-                iterations=int(self.mgr.inv.inv.iter()),
-                smoothing=f"initial lambda = {self.smooth:g}, reduction factor "
-                + f"per iteration = {self.s_fact:.2f}, z-weight (vertical / "
-                + f"horizontal smoothing) = {self.zSmooth:.2f}"
-                + self._constraints_text(),
-                constraint_lines=list(self.constraint_lines),
-                sensors=self.sens[:, :2], title=self.main.title,
-                dir_start=self.main.dir_start, dir_end=self.main.dir_end,
-                show_rays=self.rays_flag, show_mesh=self.mesh_flag,
-                shot_nr=_point_numbers(self.sx, self.geom.sht_dict),
-                rec_nr=_point_numbers(self.gx, self.geom.rec_dict),
+# progress, data). See plotting/inversion_results.py. The velocity color scale
+# is set to default values and can be changed in the window.
+        import pygimli as pg
+        mesh = self.mgr.paraDomain
+        cells = [np.array([[n.pos()[0], n.pos()[1]] for n in c.nodes()])
+                 for c in mesh.cells()]
+        result = InversionResult(
+            cells=cells, start_model=np.asarray(self.startModel),
+            final_model=np.asarray(self.endModel_all),
+            coverage=np.asarray(self.cover, dtype=float), rays=ray_paths,
+            xlim=(self.xax_min, self.xax_max), zmax=self.zmax_plt,
+            shot_x=self.sx, rec_x=self.gx, t_obs=self.dat, t_calc=self.calc,
+            chi2=float(self.mgr.inv.chi2()),
+            chi2_history=list(self.mgr.inv.chi2History),
+            iterations=int(self.mgr.inv.inv.iter()),
+            smoothing=f"initial lambda = {self.smooth:g}, reduction factor "
+            + f"per iteration = {self.s_fact:.2f}, z-weight (vertical / "
+            + f"horizontal smoothing) = {self.zSmooth:.2f}"
+            + self._constraints_text(),
+            constraint_lines=list(self.constraint_lines),
+            sensors=self.sens[:, :2], title=self.main.title,
+            dir_start=self.main.dir_start, dir_end=self.main.dir_end,
+            show_rays=self.rays_flag, show_mesh=self.mesh_flag,
+            shot_nr=_point_numbers(self.sx, self.geom.sht_dict),
+            rec_nr=_point_numbers(self.gx, self.geom.rec_dict),
 # Smooth rays for the display, calculated only if asked for in the window
-                smooth_rays_fn=partial(smooth_ray_paths, pg.Mesh(mesh),
-                                       np.array(self.endModel_all),
-                                       pg.DataContainer(self.mgr.fop.data)))
-            if self.w_tomo is not None:
-                self.w_tomo.hide()
-                self.w_tomo.deleteLater()
-            self.w_tomo = InversionResultsWindow(result)
-            self.w_tomo.showMaximized()
-            print("Results plotted")
-            QtWidgets.QApplication.processEvents()
-# Wait for a click in a figure or a key press before showing the plot
-# parameters dialog again, so that the results can be examined first
-            self.w_tomo.wait_for_user()
+            smooth_rays_fn=partial(smooth_ray_paths, pg.Mesh(mesh),
+                                   np.array(self.endModel_all),
+                                   pg.DataContainer(self.mgr.fop.data)))
+        if self.w_tomo is not None:
+            self.w_tomo.hide()
+            self.w_tomo.deleteLater()
+        self.main.function = "inver"
+        self.w_tomo = InversionResultsWindow(result)
+        self.w_tomo.showMaximized()
+        print("Results plotted")
+        QtWidgets.QApplication.processEvents()
+# Wait until the user finishes with a right click in the model figure, ESC or
+# by closing the window
+        self.w_tomo.wait_for_user()
+        self.w_tomo.close()
 
-#             self.window.Change_colors.setEnabled(True)
 # Store plots. If plot is done with automatic scaling, the names start with
 #    inversion_results_auto, if not with inversion_results. So, the automatic
 #    scaling is always stored, if scales are changed, only the last version is
 #    stored.
+        print("\n Inversion finished")
+        self.main.function = "main"
         if self.w_tomo is not None:
             self.w_tomo.save_figures(os.path.join(self.p_aim,
                                                   "inversion_results"))

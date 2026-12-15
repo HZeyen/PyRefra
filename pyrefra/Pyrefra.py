@@ -489,12 +489,13 @@ class Main(QtWidgets.QWidget):
                     plot title
                 answer[1] : str
                     geographical direction of line start
-                answer[2] : bool
-                    True if traces are plotted colored, False to plot them black
+                answer[2] : int
+                    Acquisition dimension: 1 (line acquisition for 2D model) or
+                    2 (acquisiton on 2D surface for 3D model)
             """
             title = ""
             start = ""
-            color = True
+            dimension = 1
             flag = True
             with open("line.config", "r") as fo:
                 lines = fo.readlines()
@@ -516,25 +517,22 @@ class Main(QtWidgets.QWidget):
                 if "start" in index:
                     start = t[1]
                     continue
-                if "color" in index:
-                    if "t" in t[1].lower():
-                        color = True
-                    else:
-                        color = False
-            return flag, (title, start, color)
+                if "dimension" in index:
+                    dimension =  int(t[1])
+            return flag, (title, start, dimension)
 
 
         if os.path.exists("line.config"):
             ok, answer = get_config()
         else:
-            answer = ("", "", True)
+            answer = ("", "", 1)
             ok = False
         if ok:
             self.dir_flag = True
             self.title = answer[0]
             print(f"Title: {self.title}")
             self.dir_start = answer[1]
-            self.color_flag = answer[2]
+            self.dim_flag = answer[2]
             self.config = True
             if len(np.where(self.direction_start == self.dir_start)[0]) > 0:
                 self.dir_end = self.direction_end[
@@ -545,10 +543,7 @@ class Main(QtWidgets.QWidget):
                 self.dir_end = ""
                 print("Profile direction in file PyRefra incorrect: "
                       + f"*{self.dir_start}*")
-            if self.color_flag:
-                print("Plot traces colored")
-            else:
-                print("Plot traces in black")
+            print(f"Acquisition dimension is {self.dim_flag}D")
         else:
 # If line.config exists but does not have keywords, the information is asked
 # again in a dialog box, where the default entries are taken from the values
@@ -570,28 +565,36 @@ class Main(QtWidgets.QWidget):
             results, ok_button = self.dialog(
                     ["General title (name of profile...)",
                      "Geographic direction of profile start",
-                     self.direction_start, "Use color"], ["e", "l", "b", "c"],
+                     self.direction_start, "Acquisition dimension (1 or 2)"],
+                    ["e", "l", "b", "e"],
                     [name, None, d_start, 1], "Line configuration")
             if ok_button:
                 self.title = results[0]
                 self.dir_start = self.direction_start[int(results[2])]
                 self.dir_end = self.direction_end[int(results[2])]
-                self.color_flag = int(results[3]) > -1
+                try:
+                    self.dim_flag = int(results[3])
+                    if self.dim_flag < 1 or self.dim_flag > 2:
+                        print("Dimension is not defined correctly. Must be 1 "
+                              + f"or 2 but is {results[3]}\n Value set to 1")
+                        self.dim_flag = 1
+                except:
+                    print("Dimension is not defined correctly. Must be 1 or 2"
+                          + f"but is {results[3]}\n Value set to 1")
+                    self.dim_flag = 1
                 self.config = True
                 with open("line.config", "w") as fo:
                     fo.write(f"Title: {self.title}\n")
                     fo.write(f"Start: {self.dir_start}\n")
-                    fo.write(f"Color: {self.color_flag}\n")
+                    fo.write(f"Dimension: {self.dim_flag}\n")
                 print(f"{self.title}\n"
-                      + f"Profile direction: {self.dir_start}-{self.dir_end}")
-                if self.color_flag:
-                    print("Plot traces colored")
-                else:
-                    print("Plot traces in black")
+                      + f"Profile direction: {self.dir_start}-{self.dir_end}"
+                      + f"Acquisition dimension is {self.dim_flag}D")
             else:
                 self.title = self.dir0
                 self.dir_start = ""
                 self.dir_end = ""
+                self.dim_flag = 1
                 self.config = False
         self.files = Files(self.dir0)
 # If receivers.geo or shots.geo is missing, propose to create it from the

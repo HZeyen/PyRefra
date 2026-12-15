@@ -79,6 +79,10 @@ class ZoomMixin:
         box.setFocusPolicy(QtCore.Qt.NoFocus)
         t_end = self.data.t0+(self.data.nsamp-1)*self.data.dt
         box.addItem(f"whole trace ({t_end:.2f} s)", None)
+        if TIME_WINDOW_CHOICES[0] > 0.05:
+            box.addItem(f"up to {0.05:.2f} s", 0.05)
+        if TIME_WINDOW_CHOICES[0] > 0.1:
+            box.addItem(f"up to {0.1:.1f} s", 0.1)
         for t in TIME_WINDOW_CHOICES:
             if t < t_end:
                 box.addItem(f"up to {t:.1f} s", t)

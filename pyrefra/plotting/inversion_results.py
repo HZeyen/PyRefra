@@ -510,7 +510,7 @@ class InversionResultsWindow(QtWidgets.QWidget):
         box.patch.set_facecolor("white")
         box.patch.set_alpha(0.8)
         box.set_zorder(10)
-        self.ax_final.add_artist(box)
+        self.ax_start.add_artist(box)
 
 # Coverage
         cov_norm = Normalize(self.lc_min, self.lc_max)

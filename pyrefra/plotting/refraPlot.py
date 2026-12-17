@@ -31,6 +31,8 @@ Contains the following Class:
 """
 
 import os
+import sys
+import ctypes
 import numpy as np
 from PyQt5 import QtWidgets, QtGui
 from PyQt5.uic import loadUiType
@@ -119,9 +121,15 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
             biggest = max(screens, key=lambda s: s.physicalSize().width()
                           * s.physicalSize().height())
             self.setGeometry(biggest.availableGeometry())
-# Get program icon
-        # self.setWindowIcon(QtGui.QIcon(main.top+"/PyRefra_Logo.png"))
-        self.setWindowIcon(QtGui.QIcon(main.top+"/PyRefra_Logo.ico"))
+# Get program icon, for this window and all others of the application.
+# On Windows, an own AppUserModelID makes the taskbar show this icon instead of
+# the one of python.exe
+        if sys.platform == "win32":
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "pyrefra")
+        icon = QtGui.QIcon(os.path.join(main.top, "PyRefra_Logo.ico"))
+        QtWidgets.QApplication.instance().setWindowIcon(icon)
+        self.setWindowIcon(icon)
 # create a first figure in central widget
         self.fig = Figure()
         self.addMPL(self.fig)

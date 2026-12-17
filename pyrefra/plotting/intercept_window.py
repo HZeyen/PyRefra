@@ -37,6 +37,7 @@ from ..utilities.intercept_times import (MAX_LAYERS, Branch, anchor_time,
                                          build_section, combined_misfit,
                                          direction_name, directions, misfit,
                                          ray_path, report)
+from .window_buttons import KIND_COLORS, button_kind, style_button
 
 # Colour of the curves being drawn, and of refused positions
 DRAW_COLOR = "black"
@@ -271,12 +272,11 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         # (text, slot) or (text, slot, colour of the button)
         for text, slot, *color in self.button_list():
             b = QtWidgets.QPushButton(text)
-            if color:
-                b.setStyleSheet(
-                    f"QPushButton {{background-color: {color[0]}; "
-                    "color: white; font-weight: bold; padding: 4px; "
-                    "border-radius: 3px;} QPushButton:pressed "
-                    "{background-color: #555555;}")
+            kind = button_kind(text)
+            if kind is not None:
+                style_button(b, KIND_COLORS[kind], kind)
+            elif color:
+                style_button(b, color[0])
             b.clicked.connect(lambda _, f=slot: f())
             buttons.addWidget(b)
         side = QtWidgets.QVBoxLayout()

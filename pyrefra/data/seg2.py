@@ -155,10 +155,18 @@ class SEG2(object):
             raise SEG2InvalidFileError(msg)
 
         # Read the trace pointer sub-block and retrieve all the pointers.
+        pointer_start = self.file_pointer.tell()
         trace_pointer_sub_block = \
             self.file_pointer.read(size_of_trace_pointer_sub_block)
         self.trace_pointers = unpack_from(
             self.endian + (b'L' * number_of_traces), trace_pointer_sub_block)
+        # Some instruments declare a sub-block larger than the space before
+        # the first trace (and than the pointers it contains). Continue the
+        # free-form section right after the pointers in that case, otherwise
+        # its length becomes negative.
+        if pointer_start + size_of_trace_pointer_sub_block > \
+                self.trace_pointers[0]:
+            self.file_pointer.seek(pointer_start + 4 * number_of_traces)
 
         # The rest of the header up to where the first trace pointer points is
         # a free form section.

@@ -73,6 +73,19 @@ def test_constraints():
     assert b.points == [(100., 0.)]
 
 
+def test_move_point():
+    b = Branch(3, 100., -1, 0.)
+    assert b.add_point(90., 0.02) is None           # 500 m/s
+    assert b.add_point(70., 0.03) is None           # 2000 m/s
+    assert "start point" in b.move_point(0, 99., 0.)
+    assert "left" in b.move_point(1, 65., 0.02)     # beyond the next point
+    assert "not higher" in b.move_point(1, 90., 0.005)  # layer 2 too slow
+    assert b.points == [(100., 0.), (90., 0.02), (70., 0.03)]
+    assert b.move_point(1, 92., 0.016) is None
+    assert b.points[1] == (92., 0.016)
+    assert np.allclose(b.velocities(), [500., 22. / 0.014])
+
+
 def test_anchor_and_directions():
     rec = np.array([0., 2., 4., 6.])
     t = np.array([0.003, 0.01, 0.02, 0.03])

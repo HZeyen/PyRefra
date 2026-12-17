@@ -10,11 +10,33 @@ import copy
 import numpy as np
 import matplotlib.pyplot as plt
 import scipy.signal
+from PyQt5 import QtWidgets
 from .canvas_manager import newWindow
 
 
 class ProcessingMixin:
     """Gain, muting, polarity and display of original data."""
+
+    def revertToOriginal(self):
+        """
+        Menu Filter > Revert to original: after a warning, undo all the
+        filtering (and muting) of all shots and go back to the raw signals.
+        Picks are not changed.
+        """
+        answer = self.main.test_function()
+        if not answer:
+            return
+        reply = QtWidgets.QMessageBox.warning(
+            self, "Revert to original",
+            "Careful: this will undo ALL the filtering (and the muting) of "
+            "ALL the shots and go back to the raw signals.\n"
+            "The picks are kept.",
+            QtWidgets.QMessageBox.Ok | QtWidgets.QMessageBox.Cancel,
+            QtWidgets.QMessageBox.Cancel)
+        if reply != QtWidgets.QMessageBox.Ok:
+            return
+        self.original()
+        print("Signals reverted to the original data")
 
     def original(self):
         """

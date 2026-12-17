@@ -65,6 +65,26 @@ class AutoPickMixin:
         di = im[np.argmax(dif)]
         return di
 
+    def clickCoordinates(self, event):
+        """
+        Data coordinates (x, time) of a mouse click. A click slightly outside
+        of the axes (e.g. beside the first or last trace) has no data
+        coordinates: they are taken from the pixel position. The time is kept
+        inside the record.
+
+        Returns
+        -------
+        (x, t) or None if the click has no position.
+        """
+        x, t = event.xdata, event.ydata
+        if x is None or t is None:
+            if event.x is None or event.y is None:
+                return None
+            x, t = self.axes[self.fig_plotted].transData.inverted().transform(
+                (event.x, event.y))
+        t_end = self.data.t0+(self.data.nsamp-1)*self.data.dt
+        return float(x), float(min(max(t, self.data.t0), t_end))
+
     def corrPick(self):
         """
         Function does semi-automatic picking using cross-correlation
@@ -121,7 +141,7 @@ class AutoPickMixin:
         self.setHelp(self.cpick_text)
         figure = self.figs[self.fig_plotted]
 
-        def onPress(event):
+        def onPressRaw(event):
             """
             Come here if a mouse button has been pressed
             """
@@ -236,6 +256,27 @@ class AutoPickMixin:
                 self.setHelp(self.main_text)
                 self.main.function = "main"
                 return
+
+        def onPress(event):
+            """
+            Mouse click: a click slightly outside of the axes is accepted
+            (nearest trace), and an error is reported instead of leaving the
+            function waiting for ever.
+            """
+            if event.button == 1:
+                xy = self.clickCoordinates(event)
+                if xy is None:
+                    return
+                event.xdata, event.ydata = xy
+                try:
+                    onPressRaw(event)
+                except Exception as exc:
+                    print("Correlation picking failed on this reference "
+                          f"({type(exc).__name__}: {exc}); try a click "
+                          "closer to the first arrival of a clear trace")
+                    self.end = True
+            else:
+                onPressRaw(event)
 
 # Search picks done earlier in nearby gathers an plot a line connecting them
         self.x_pk_help, self.t_pk_help, self.i_tr_help = self.searchNearPicks()

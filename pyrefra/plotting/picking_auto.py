@@ -432,6 +432,26 @@ class AutoPickMixin:
                              t_pick+self.umin)
         return dm, off
 
+    @staticmethod
+    def zeroCrossingBefore(v, j):
+        """
+        Go back from sample j until the signal is below 10% of its value at
+        j (near the zero crossing before the swing). The test is the same for
+        a positive and for a negative swing: with the signed value, a negative
+        swing was already "below" at sample j and the pick did not move.
+
+        Returns
+        -------
+        int or None
+            Sample number, None if the signal never gets that small.
+        """
+        sgn = 1. if v[j] >= 0 else -1.
+        alim = abs(v[j])*0.1
+        for k in range(j, 0, -1):
+            if sgn*v[k] < alim:
+                return k
+        return None
+
     def Sta_Lta(self):
         """
         Calculate first arrival times using Sta-Lta method
@@ -524,15 +544,13 @@ class AutoPickMixin:
 # Half width of the uncertainty range (dminus <= 0 <= dplus)
             dav = int((dplus-dminus)/2)
 # Search next maximum and go back to near zero crossing
-            alim = self.v[i, j50]*0.1
-            for k in range(j50, 0, -1):
-                if self.v[i, k] < alim:
-                    j50 = k
-                    # j25 = k+dminus
-                    # j75 = k+dplus
-                    j25 = k-dav
-                    j75 = k+dav
-                    break
+            k = self.zeroCrossingBefore(self.v[i, :], j50)
+            if k is not None:
+                j50 = k
+                # j25 = k+dminus
+                # j75 = k+dplus
+                j25 = k-dav
+                j75 = k+dav
 # Keep the uncertainty limits inside the trace
             n_last = len(self.data.time)-1
             j25 = min(max(j25, 0), n_last)

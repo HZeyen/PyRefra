@@ -262,6 +262,8 @@ class Main(QtWidgets.QWidget):
         self.window.FiltTrace.triggered.connect(self.utilities.filterTrace)
         self.window.Air_wave_fk.triggered.connect(self.utilities.airWaveFilter)
         self.window.Vel_filter.triggered.connect(self.utilities.velocityFilter)
+        self.window.RevertOriginal.triggered.connect(
+            self.window.revertToOriginal)
 # Actions for menu Mute
         self.window.MuteTrace.triggered.connect(self.window.traceMute)
         self.window.MuteAir.triggered.connect(self.window.muteAir)

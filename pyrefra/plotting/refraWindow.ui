@@ -170,6 +170,7 @@
     <addaction name="FiltTrace"/>
     <addaction name="Air_wave_fk"/>
     <addaction name="Vel_filter"/>
+    <addaction name="RevertOriginal"/>
    </widget>
    <widget class="QMenu" name="menuMute">
     <property name="title">
@@ -477,6 +478,14 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+V</string>
+   </property>
+  </action>
+  <action name="RevertOriginal">
+   <property name="text">
+    <string>Revert to original</string>
+   </property>
+   <property name="toolTip">
+    <string>Undo all the filtering and go back to the raw signals</string>
    </property>
   </action>
   <action name="Save_Bin">

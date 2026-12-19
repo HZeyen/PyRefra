@@ -927,7 +927,7 @@
     <string>Plus-Minus</string>
    </property>
    <property name="toolTip">
-    <string>Plus-minus method (two layers) on a reciprocal pair of shots</string>
+    <string>Plus-minus method (two or three layers) on a reciprocal pair of shots</string>
    </property>
    <property name="shortcut">
     <string>Shift+M</string>

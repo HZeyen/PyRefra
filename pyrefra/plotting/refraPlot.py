@@ -31,6 +31,8 @@ Contains the following Class:
 """
 
 import os
+import sys
+import ctypes
 import numpy as np
 from PyQt5 import QtWidgets, QtGui
 from PyQt5.uic import loadUiType
@@ -119,9 +121,15 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
             biggest = max(screens, key=lambda s: s.physicalSize().width()
                           * s.physicalSize().height())
             self.setGeometry(biggest.availableGeometry())
-# Get program icon
-        # self.setWindowIcon(QtGui.QIcon(main.top+"/PyRefra_Logo.png"))
-        self.setWindowIcon(QtGui.QIcon(main.top+"/PyRefra_Logo.ico"))
+# Get program icon, for this window and all others of the application.
+# On Windows, an own AppUserModelID makes the taskbar show this icon instead of
+# the one of python.exe
+        if sys.platform == "win32":
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "pyrefra")
+        icon = QtGui.QIcon(os.path.join(main.top, "PyRefra_Logo.ico"))
+        QtWidgets.QApplication.instance().setWindowIcon(icon)
+        self.setWindowIcon(icon)
 # create a first figure in central widget
         self.fig = Figure()
         self.addMPL(self.fig)
@@ -151,7 +159,13 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
         self.v_max_trigger = 2000
 # Sta-Lta trigger threshold: > 1 is an STA/LTA ratio, <= 1 a fraction of the
 # maximum ratio of each trace (0.5 = behaviour of earlier versions)
-        self.sta_lta_threshold = 0.5
+        self.sta_lta_threshold = 3.
+# STA and LTA lengths [ms] and optional band-pass [Hz] (0: none) of the
+# STA/LTA picking, kept for the next call
+        self.sta_lta_sta = 20.
+        self.sta_lta_lta = 200.
+        self.sta_lta_fmin = 0.
+        self.sta_lta_fmax = 0.
         self.w_anim = None
         self.w_picks = None
 # Set initial zoom limits such that all data may be plotted on the screen

@@ -159,7 +159,13 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
         self.v_max_trigger = 2000
 # Sta-Lta trigger threshold: > 1 is an STA/LTA ratio, <= 1 a fraction of the
 # maximum ratio of each trace (0.5 = behaviour of earlier versions)
-        self.sta_lta_threshold = 0.5
+        self.sta_lta_threshold = 3.
+# STA and LTA lengths [ms] and optional band-pass [Hz] (0: none) of the
+# STA/LTA picking, kept for the next call
+        self.sta_lta_sta = 20.
+        self.sta_lta_lta = 200.
+        self.sta_lta_fmin = 0.
+        self.sta_lta_fmax = 0.
         self.w_anim = None
         self.w_picks = None
 # Set initial zoom limits such that all data may be plotted on the screen

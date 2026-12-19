@@ -56,8 +56,7 @@ packages = ["pyrefra", "pyrefra.data", "pyrefra.plotting", "pyrefra.utilities"]
 include-package-data = false
 
 [tool.setuptools.package-data]
-"*" = ["*.ui", "*.py", "*.png", "ico"]
-"pyrefra" = ["resources/*.png", "resources/*.md"]
+"*" = ["*.ui", "*.py", "*.png", "*.ico"]
 
 [tool.setuptools.dynamic]
 version = { attr = "pyrefra.version.__version__" }

@@ -1,0 +1,14 @@
+# Logos: property of their owners
+
+The logos in this folder are used on the PyRefra start screen to show the
+author's affiliation and the library used for the tomography:
+
+- `logo_saclay.png`: Université Paris-Saclay
+- `logo_pygimli.png`: pyGIMLi (https://www.pygimli.org)
+
+They are trademarks of their owners and are not covered by the licence of
+the PyRefra code. If you distribute a modified version of PyRefra, remove
+them (and the credits that mention them) unless you have the owners'
+permission.
+
+`pyrefra_logo.png` is the PyRefra icon (by Manuel Zeyen).

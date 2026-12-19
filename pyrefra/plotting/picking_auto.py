@@ -7,8 +7,9 @@ Contains the following Class:
 """
 
 import numpy as np
-from PyQt5 import QtCore
+from PyQt5 import QtCore, QtWidgets
 from obspy.signal import trigger
+from obspy.signal.filter import bandpass, highpass, lowpass
 from .regression import best_lines, l1_regres
 
 
@@ -65,6 +66,38 @@ class AutoPickMixin:
         di = im[np.argmax(dif)]
         return di
 
+    def confirmErasePicks(self):
+        """
+        Warn that the automatic picking replaces the picks of the shot on the
+        screen and, if the user agrees, erase them (screen and picks.dat).
+        No question if the shot has no pick.
+
+        Returns
+        -------
+        bool
+            False if the user cancelled (nothing erased).
+        """
+        n = int(np.sum(np.array(self.traces.npick,
+                                dtype=int)[self.actual_traces] > 0))
+        if n == 0:
+            return True
+        answer = QtWidgets.QMessageBox.warning(
+            self, "Automatic picking",
+            f"Careful: this will erase the picks of this shot "
+            f"({n} traces) from the screen and from the picks file.",
+            QtWidgets.QMessageBox.Ok | QtWidgets.QMessageBox.Cancel,
+            QtWidgets.QMessageBox.Cancel)
+        if answer != QtWidgets.QMessageBox.Ok:
+            return False
+# erase_Picks refuses to run inside another picking function
+        function = self.main.function
+        self.main.function = "main"
+        try:
+            self.erase_Picks()
+        finally:
+            self.main.function = function
+        return True
+
     def corrPick(self):
         """
         Function does semi-automatic picking using cross-correlation
@@ -117,11 +150,14 @@ class AutoPickMixin:
         answer = self.main.test_function()
         if not answer:
             return
+        if not self.confirmErasePicks():
+            print("Correlation picking cancelled")
+            return
         self.main.function = "corr_pick"
         self.setHelp(self.cpick_text)
         figure = self.figs[self.fig_plotted]
 
-        def onPress(event):
+        def onPressRaw(event):
             """
             Come here if a mouse button has been pressed
             """
@@ -236,6 +272,27 @@ class AutoPickMixin:
                 self.setHelp(self.main_text)
                 self.main.function = "main"
                 return
+
+        def onPress(event):
+            """
+            Mouse click: a click slightly outside of the axes is accepted
+            (nearest trace), and an error is reported instead of leaving the
+            function waiting for ever.
+            """
+            if event.button == 1:
+                xy = self.clickCoordinates(event)
+                if xy is None:
+                    return
+                event.xdata, event.ydata = xy
+                try:
+                    onPressRaw(event)
+                except Exception as exc:
+                    print("Correlation picking failed on this reference "
+                          f"({type(exc).__name__}: {exc}); try a click "
+                          "closer to the first arrival of a clear trace")
+                    self.end = True
+            else:
+                onPressRaw(event)
 
 # Search picks done earlier in nearby gathers an plot a line connecting them
         self.x_pk_help, self.t_pk_help, self.i_tr_help = self.searchNearPicks()
@@ -432,25 +489,31 @@ class AutoPickMixin:
                              t_pick+self.umin)
         return dm, off
 
-    @staticmethod
-    def zeroCrossingBefore(v, j):
+    def staLtaRatio(self, v, nsta, nlta):
         """
-        Go back from sample j until the signal is below 10% of its value at
-        j (near the zero crossing before the swing). The test is the same for
-        a positive and for a negative swing: with the signed value, a negative
-        swing was already "below" at sample j and the pick did not move.
-
-        Returns
-        -------
-        int or None
-            Sample number, None if the signal never gets that small.
+        STA/LTA ratio of a trace. The trace is first band-passed if
+        sta_lta_fmin / sta_lta_fmax are > 0. It is then extended at its start
+        and end by a mirror image of nlta samples, so that the LTA window is
+        already filled at the first real sample (without it, the ratio jumps
+        at t = LTA length and this is taken for an arrival).
         """
-        sgn = 1. if v[j] >= 0 else -1.
-        alim = abs(v[j])*0.1
-        for k in range(j, 0, -1):
-            if sgn*v[k] < alim:
-                return k
-        return None
+        x = np.asarray(v, dtype=float)
+        x = x-x.mean()
+        fs = 1./self.data.dt
+        f1 = getattr(self, "sta_lta_fmin", 0.)
+        f2 = getattr(self, "sta_lta_fmax", 0.)
+        if f2 >= 0.5*fs:
+            f2 = 0.
+        if f1 > 0. and f2 > f1:
+            x = bandpass(x, f1, f2, fs, corners=3, zerophase=True)
+        elif f1 > 0. and f2 <= 0.:
+            x = highpass(x, f1, fs, corners=3, zerophase=True)
+        elif f2 > 0. and f1 <= 0.:
+            x = lowpass(x, f2, fs, corners=3, zerophase=True)
+        npad = max(min(nlta, len(x)-1), 0)
+        xp = np.pad(x, npad, mode="reflect")
+        trg = trigger.recursive_sta_lta(xp, nsta, nlta)
+        return trg[npad:npad+len(x)]
 
     def Sta_Lta(self):
         """
@@ -474,8 +537,12 @@ class AutoPickMixin:
              "Only visible traces",
              "Trigger threshold:\n"
              + "  > 1: STA/LTA ratio (e.g. 3)\n"
-             + "  <= 1: fraction of the maximum ratio of each trace"],
-            ["e", "e", "c", "e"], [2, 100, None, self.sta_lta_threshold],
+             + "  <= 1: fraction of the maximum ratio of each trace",
+             "Band-pass before picking, low cut [Hz] (0: none)",
+             "Band-pass before picking, high cut [Hz] (0: none)"],
+            ["e", "e", "c", "e", "e", "e"],
+            [self.sta_lta_sta, self.sta_lta_lta, None,
+             self.sta_lta_threshold, self.sta_lta_fmin, self.sta_lta_fmax],
             "Sta-Lta parameter input")
         trig = []
 
@@ -495,6 +562,13 @@ class AutoPickMixin:
             self.main.function = "main"
             return
         self.sta_lta_threshold = threshold
+        try:
+            self.sta_lta_fmin = max(float(results[4]), 0.)
+            self.sta_lta_fmax = max(float(results[5]), 0.)
+        except ValueError:
+            self.sta_lta_fmin = self.sta_lta_fmax = 0.
+        self.sta_lta_sta = S_time*1000.
+        self.sta_lta_lta = L_time*1000.
         n_no_trigger = 0
         nsta = int(S_time/self.data.dt)
         nlta = int(L_time/self.data.dt)
@@ -517,7 +591,7 @@ class AutoPickMixin:
                 continue
             t_trig_min = abs(self.traces.offset[trace])/self.v_max_trigger
             n_trig_min = int((t_trig_min - self.data.t0)/self.data.dt)
-            trg = trigger.recursive_sta_lta(self.v[i, :], nsta, nlta)
+            trg = self.staLtaRatio(self.v[i, :], nsta, nlta)
             # trg[0:n_trig_min] = 0
             trg[0:max(n_trig_min, 0)] = 0
             indices = np.arange(len(trg))

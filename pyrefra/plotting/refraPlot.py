@@ -127,7 +127,8 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
         if sys.platform == "win32":
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
                 "pyrefra")
-        icon = QtGui.QIcon(os.path.join(main.top, "PyRefra_Logo.ico"))
+            self.resources = os.path.join(main.top, "pyrefra")
+        icon = QtGui.QIcon(os.path.join(self.resources, "PyRefra_Logo.ico"))
         QtWidgets.QApplication.instance().setWindowIcon(icon)
         self.setWindowIcon(icon)
 # create a first figure in central widget

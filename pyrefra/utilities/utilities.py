@@ -569,9 +569,10 @@ class Utilities:
             Used only for contructing the name of the output file.
 
         """
-        answer = self.main.test_function()
-        if not answer:
-            return
+        if self.main.function != "P_model":
+            answer = self.main.test_function()
+            if not answer:
+                return
         if not model:
             model = "P"
         if self.window.dg_flag:
@@ -2419,9 +2420,10 @@ class Utilities:
                 QtWidgets.QMessageBox.Close, QtWidgets.QMessageBox.Close)
             return
 
-        answer = self.main.test_function()
-        if not answer:
-            return
+        if self.main.function != "inver":
+            answer = self.main.test_function()
+            if not answer:
+                return
         try:
             import pygimli as pg
             from .pygimli_overlay import apply as apply_pg_overlay

@@ -226,10 +226,7 @@ class ProcessingMixin:
         answer = self.main.test_function()
         if not answer:
             return
-        if self.phase_plot:
-            self.phase_plot = False
-        else:
-            self.phase_plot = True
+        self.phase_plot = not self.phase_plot
 
     def phaseCalc(self):
         """

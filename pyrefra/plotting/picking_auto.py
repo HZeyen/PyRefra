@@ -525,9 +525,10 @@ class AutoPickMixin:
 
         """
 
-        answer = self.main.test_function()
-        if not answer:
-            return
+        if self.main.function != "sta_lta_pick":
+            answer = self.main.test_function()
+            if not answer:
+                return
         self.main.function = "sta_lta_pick"
         visible_flag = True
 # set figure (simply shorter variable name)
@@ -897,9 +898,10 @@ class AutoPickMixin:
             Amplitude at the position of the calculated pick.
 
         """
-        answer = self.main.test_function()
-        if not answer:
-            return
+        if self.main.function != "amp_pick":
+            answer = self.main.test_function()
+            if not answer:
+                return
         self.main.function = "amp_pick"
 # set figure (simply shorter variable name)
         figure = self.figs[self.fig_plotted]

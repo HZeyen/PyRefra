@@ -203,7 +203,6 @@ class Main(QtWidgets.QWidget):
         self.window.component.triggered.connect(self.window.chooseComponent)
         self.window.phaseAngles.triggered.connect(self.window.phasePlot)
         self.window.NumberOrder.triggered.connect(self.window.toggleNumber)
-        self.window.NumberOrder.triggered.connect(self.window.toggleNumber)
         self.window.zoom.triggered.connect(self.window.zooming)
         self.window.zoom_Out.triggered.connect(self.window.zoomOut)
         self.window.zoom_In.triggered.connect(self.window.zoomIn)
@@ -224,9 +223,6 @@ class Main(QtWidgets.QWidget):
             "unchecked: coloured traces")
         self.window.BlackTraces.toggled.connect(self.window.setTraceStyle)
 # Actions for menu Utilities
-        self.window.PModel.triggered.connect(self.utilities.pModel)
-        self.window.SModel.triggered.connect(self.utilities.sModel)
-        self.window.Tomography.triggered.connect(self.utilities.inversion)
         self.window.Checker.triggered.connect(self.utilities.checkerboard)
         self.window.Envelopes.triggered.connect(self.utilities.envel)
         self.window.TauP.triggered.connect(self.utilities.tauP)
@@ -254,9 +250,13 @@ class Main(QtWidgets.QWidget):
         self.window.StorePicks.triggered.connect(self.traces.storePicks)
         self.window.StoreGimli.triggered.connect(self.traces.saveGimli)
 # Actions for menu Interpret (the menu is defined in refraWindow.ui)
+        self.window.PModel.triggered.connect(self.utilities.pModel)
+        self.window.SModel.triggered.connect(self.utilities.sModel)
         self.window.InterceptTimes.triggered.connect(
             self.utilities.interceptTimes)
         self.window.PlusMinus.triggered.connect(self.utilities.plusMinus)
+        self.window.Tomography.triggered.connect(self.utilities.inversion)
+        self.window.Checker.triggered.connect(self.utilities.checkerboard)
 # Actions for menu Filter
         self.window.FrequencyFilter.triggered.connect(self.utilities.filterAll)
         self.window.FiltTrace.triggered.connect(self.utilities.filterTrace)

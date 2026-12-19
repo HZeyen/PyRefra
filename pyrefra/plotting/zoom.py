@@ -150,9 +150,10 @@ class ZoomMixin:
         Output: Bool
             False if rectangle too small (usually zero size by inadvertancy)
         """
-        answer = self.main.test_function()
-        if not answer:
-            return None
+        if self.main.function != "zoom":
+            answer = self.main.test_function()
+            if not answer:
+                return None
 
         self.main.function = "zoom"
         zm = False

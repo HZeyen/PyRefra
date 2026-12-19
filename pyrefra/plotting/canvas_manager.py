@@ -234,13 +234,18 @@ class CanvasMixin:
         coord = QtWidgets.QLabel(self.toolbar_row)
         coord.setSizePolicy(QtWidgets.QSizePolicy.Ignored,
                             QtWidgets.QSizePolicy.Preferred)
-        coord.setMinimumWidth(10)
+        coord.setAlignment(QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter)
+# Wide enough for the whole text "x = -1234.56 m    t = 0.1234 s": with a
+# narrow label the time (second part) was cut off
+        coord.setMinimumWidth(coord.fontMetrics().horizontalAdvance(
+            "x = -1234.56 m    t = 0.1234 s")+20)
         self.toolbar = CoordToolbar(self.canvas, self, coord)
         row = QtWidgets.QHBoxLayout(self.toolbar_row)
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.toolbar)
         row.addWidget(self.traceControls())
-        row.addStretch(16)
+# The label takes all the free space (text at its right end); if the row is
+# too narrow, the tool bar shrinks, not the label
         row.addWidget(coord, stretch=1)
         self.mplvl.addWidget(self.toolbar_row)
 # Ctrl + mouse wheel on a trace changes its individual gain

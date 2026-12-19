@@ -741,7 +741,7 @@ class GatherMixin:
         if not answer:
             return
 # Set flags correctly
-        self.main.function = "shot_gather"
+        self.main.function = "file_gather"
         self.v_set = False
         self.gather_type = GatherType.FILE
         self.mplfigs.clear()

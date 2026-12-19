@@ -26,9 +26,10 @@ class ManualPickMixin:
         None.
 
         """
-        answer = self.main.test_function()
-        if not answer:
-            return
+        if self.main.function != "pick_move":
+            answer = self.main.test_function()
+            if not answer:
+                return
         self.setHelp(self.pick_move_text)
         self.main.function = "pick_move"
         self.end = False
@@ -187,9 +188,10 @@ class ManualPickMixin:
         None.
 
         """
-        answer = self.main.test_function()
-        if not answer:
-            return
+        if self.main.function != "change_pick_uncertainty":
+            answer = self.main.test_function()
+            if not answer:
+                return
         self.setHelp(self.uncertainty_text)
         self.main.function = "change_pick_uncertainty"
         self.end = False
@@ -387,9 +389,10 @@ class ManualPickMixin:
 
         Click right mouse button to finish manual picking
         """
-        answer = self.main.test_function()
-        if not answer:
-            return
+        if self.main.function != "manual_pick":
+            answer = self.main.test_function()
+            if not answer:
+                return
         self.setHelp(self.pick_manual_text)
         self.main.function = "manual_pick"
         self.press = 0

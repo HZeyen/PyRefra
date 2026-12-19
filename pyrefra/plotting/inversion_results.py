@@ -45,9 +45,12 @@ from PyQt5 import QtCore, QtWidgets
 # Width (in decades of coverage) over which the shading fades below cut-off
 FADE_DECADES = 0.5
 # Space around the model panels, in points: axis labels on the left and the
-# bottom, colour bars with their labels on the right, titles above
+# bottom, colour bars with their labels on the right, titles above. "gap" is
+# the vertical space between the upper panel and the lower ones (tick labels
+# and titles), "hgap" the horizontal space between the two lower panels (colour
+# bar of the left one with its label, axis labels of the right one)
 MODEL_MARGINS = {"left": 62., "right": 92., "top": 52., "bottom": 46.,
-                 "gap": 32., "cbar_pad": 8., "cbar_width": 14.}
+                 "gap": 52., "hgap": 140., "cbar_pad": 8., "cbar_width": 14.}
 # Same for the data page; the right margin holds the legend and colour bar
 DATA_MARGINS = {"left": 70., "right": 175., "top": 50., "bottom": 46.,
                 "gap": 46., "cbar_pad": 8., "cbar_width": 14.}
@@ -608,8 +611,8 @@ class InversionResultsWindow(QtWidgets.QWidget):
         res = self.res
         ax.set_xlim(*res.xlim)
         ax.set_ylim(-res.zmax, max(0., self._top()))
-# The panels fill the page width: the vertical exaggeration is shown below
-# the lowest panel (see _update_exaggeration)
+# The panels fill the page width: the vertical exaggeration is shown at the
+# bottom of the page (see _update_exaggeration)
         ax.set_aspect("auto")
         ax.set_title(title, fontsize=12)
         ax.set_ylabel("Depth [m]")
@@ -630,8 +633,16 @@ class InversionResultsWindow(QtWidgets.QWidget):
         res = self.res
         fig = self.model_page.fig
         fig.clear()
-        axs = fig.subplots(3, 1, sharex=True, sharey=True)
-        self.ax_start, self.ax_final, self.ax_cov = axs
+# Final model in the upper half, starting model and coverage side by side in
+# the lower half (positions are set by _layout_model)
+        self.ax_final = fig.add_axes([0.1, 0.5, 0.8, 0.4])
+        self.ax_start = fig.add_axes([0.1, 0.1, 0.35, 0.3],
+                                     sharex=self.ax_final,
+                                     sharey=self.ax_final)
+        self.ax_cov = fig.add_axes([0.55, 0.1, 0.35, 0.3],
+                                   sharex=self.ax_final,
+                                   sharey=self.ax_final)
+        axs = [self.ax_final, self.ax_start, self.ax_cov]
         levels = np.asarray(self.levels, dtype=float)
 # Values outside the levels get the "under" and "over" colors of the colormap
         self.vnorm = BoundaryNorm(levels, self.cmap.N, clip=False)
@@ -662,13 +673,11 @@ class InversionResultsWindow(QtWidgets.QWidget):
                                       linewidths=0.2, zorder=3)
         self.ax_final.add_collection(self.mesh_pc)
         s = self.stats
-        legend = (f"$\\chi^2$ = {res.chi2:.2f}\n"
-                  f"RMS (L2) = {s['rms']:.2f} ms\n"
-                  f"mean |calc-obs| (L1) = {s['l1']:.2f} ms\n"
-                  f"{s['n']} picks, {res.iterations} iterations\n"
-                  "Final velocities:\n"
-                  f"     min: {res.final_model.min():0.0f} m/s\n"
-                  f"     max: {res.final_model.max():0.0f} m/s")
+        legend = (f"$\\chi^2$ = {res.chi2:.2f}, {s['n']} picks, "
+                  f"{res.iterations} it.\n"
+                  f"RMS (L2) = {s['rms']:.2f} ms, L1 = {s['l1']:.2f} ms\n"
+                  f"v: {res.final_model.min():0.0f} - "
+                  f"{res.final_model.max():0.0f} m/s")
         box = AnchoredText(legend, loc="lower right", prop=dict(size=9),
                            frameon=True)
 # White, slightly transparent box drawn above the model, rays, mesh and the
@@ -686,6 +695,7 @@ class InversionResultsWindow(QtWidgets.QWidget):
                                 linewidths=0.)
         self.ax_cov.add_collection(pc_cov)
         self._model_axes_setup(self.ax_cov, "Ray coverage")
+        self.ax_start.set_xlabel("Distance [m]")
         self.ax_cov.set_xlabel("Distance [m]")
 
         for ax in axs:
@@ -728,9 +738,11 @@ class InversionResultsWindow(QtWidgets.QWidget):
 
     def _layout_model(self):
         """
-        Make the three model panels as large as possible: the margins around
-        them are fixed in points (room for labels and colour bars only), so
-        they keep the same size when the window size changes.
+        Make the model panels as large as possible: the final model in the
+        upper half, the starting model (left) and the coverage (right) in the
+        lower half. The margins around them are fixed in points (room for
+        labels and colour bars only), so they keep the same size when the
+        window size changes.
         """
         fig = self.model_page.fig
         w_pt, h_pt = fig.get_size_inches()*72.
@@ -739,27 +751,34 @@ class InversionResultsWindow(QtWidgets.QWidget):
         m = MODEL_MARGINS
         top = m["top"] if self.res.title else m["top"]-18.
         width = w_pt-m["left"]-m["right"]
-        height = (h_pt-top-m["bottom"]-2*m["gap"])/3.
-        if width <= 10 or height <= 10:
+        h_avail = h_pt-top-m["bottom"]-m["gap"]
+        if width <= m["hgap"]+20 or h_avail <= 20:
             return
         left = m["left"]
+        h_top = h_bot = h_avail/2.
 # True scale: height/width of the panels = depth range/distance range. If
 # the panels would be too high, they are made narrower (and centred)
         if self.cb_true.isChecked():
             ratio = self._depth_to_distance()
-            if width*ratio <= height:
-                height = width*ratio
-            else:
-                w_new = height/ratio
-                left += (width-w_new)/2.
-                width = w_new
-        for k, (ax, cax) in enumerate(zip(self.model_axes, self.model_caxes)):
-            y_top = h_pt-top-k*(height+m["gap"])
-            ax.set_position([left/w_pt, (y_top-height)/h_pt,
-                             width/w_pt, height/h_pt])
-            cax.set_position([(left+width+m["cbar_pad"])/w_pt,
-                              (y_top-height)/h_pt, m["cbar_width"]/w_pt,
-                              height/h_pt])
+            w_new = min(width, (h_avail/ratio+m["hgap"]/2.)/1.5)
+            if w_new <= m["hgap"]+20:
+                return
+            left += (width-w_new)/2.
+            width = w_new
+            h_top = ratio*width
+            h_bot = ratio*(width-m["hgap"])/2.
+        w_bot = (width-m["hgap"])/2.
+        y_top = h_pt-top
+        y_bot = y_top-h_top-m["gap"]
+# Panels and colour bars: final model, starting model, coverage
+        rects = ((left, y_top-h_top, width, h_top),
+                 (left, y_bot-h_bot, w_bot, h_bot),
+                 (left+w_bot+m["hgap"], y_bot-h_bot, w_bot, h_bot))
+        for (x, y, w, h), ax, cax in zip(rects, self.model_axes,
+                                         self.model_caxes):
+            ax.set_position([x/w_pt, y/h_pt, w/w_pt, h/h_pt])
+            cax.set_position([(x+w+m["cbar_pad"])/w_pt, y/h_pt,
+                              m["cbar_width"]/w_pt, h/h_pt])
 
     def _depth_to_distance(self):
         """Depth range / distance range of the model panels."""
@@ -775,16 +794,18 @@ class InversionResultsWindow(QtWidgets.QWidget):
         m = MODEL_MARGINS
         top = m["top"] if self.res.title else m["top"]-18.
         w_pt = width_in*72.
+        width = w_pt-m["left"]-m["right"]
         if self.cb_true.isChecked():
-            h_ax = (w_pt-m["left"]-m["right"])*self._depth_to_distance()
-            h_ax = min(max(h_ax, 72.), 4.*72.)
+            ratio = self._depth_to_distance()
+            h_top = min(max(width*ratio, 72.), 5.*72.)
+            h_bot = min(max((width-m["hgap"])/2.*ratio, 72.), 5.*72.)
         else:
-            h_ax = 3.*72.
-        return width_in, (top+m["bottom"]+2*m["gap"]+3*h_ax)/72.
+            h_top = h_bot = 4.*72.
+        return width_in, (top+m["bottom"]+m["gap"]+h_top+h_bot)/72.
 
     def _update_exaggeration(self, *args):
-        """Write the vertical exaggeration of the model panels."""
-        ax = self.ax_cov
+        """Write the vertical exaggeration of the final model panel."""
+        ax = self.ax_final
         bb = ax.get_window_extent()
         x0, x1 = ax.get_xlim()
         z0, z1 = ax.get_ylim()

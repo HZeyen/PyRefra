@@ -618,15 +618,13 @@ class AutoPickMixin:
 # Half width of the uncertainty range (dminus <= 0 <= dplus)
             dav = int((dplus-dminus)/2)
 # Search next maximum and go back to near zero crossing
-            alim = self.v[i, j50]*0.1
-            for k in range(j50, 0, -1):
-                if self.v[i, k] < alim:
-                    j50 = k
-                    # j25 = k+dminus
-                    # j75 = k+dplus
-                    j25 = k-dav
-                    j75 = k+dav
-                    break
+            k = self.zeroCrossingBefore(self.v[i, :], j50)
+            if k is not None:
+                j50 = k
+                # j25 = k+dminus
+                # j75 = k+dplus
+                j25 = k-dav
+                j75 = k+dav
 # Keep the uncertainty limits inside the trace
             n_last = len(self.data.time)-1
             j25 = min(max(j25, 0), n_last)

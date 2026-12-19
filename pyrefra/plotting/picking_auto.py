@@ -7,7 +7,7 @@ Contains the following Class:
 """
 
 import numpy as np
-from PyQt5 import QtCore
+from PyQt5 import QtCore, QtWidgets
 from obspy.signal import trigger
 from obspy.signal.filter import bandpass, highpass, lowpass
 from .regression import best_lines, l1_regres
@@ -66,6 +66,38 @@ class AutoPickMixin:
         di = im[np.argmax(dif)]
         return di
 
+    def confirmErasePicks(self):
+        """
+        Warn that the automatic picking replaces the picks of the shot on the
+        screen and, if the user agrees, erase them (screen and picks.dat).
+        No question if the shot has no pick.
+
+        Returns
+        -------
+        bool
+            False if the user cancelled (nothing erased).
+        """
+        n = int(np.sum(np.array(self.traces.npick,
+                                dtype=int)[self.actual_traces] > 0))
+        if n == 0:
+            return True
+        answer = QtWidgets.QMessageBox.warning(
+            self, "Automatic picking",
+            f"Careful: this will erase the picks of this shot "
+            f"({n} traces) from the screen and from the picks file.",
+            QtWidgets.QMessageBox.Ok | QtWidgets.QMessageBox.Cancel,
+            QtWidgets.QMessageBox.Cancel)
+        if answer != QtWidgets.QMessageBox.Ok:
+            return False
+# erase_Picks refuses to run inside another picking function
+        function = self.main.function
+        self.main.function = "main"
+        try:
+            self.erase_Picks()
+        finally:
+            self.main.function = function
+        return True
+
     def corrPick(self):
         """
         Function does semi-automatic picking using cross-correlation
@@ -117,6 +149,9 @@ class AutoPickMixin:
         """
         answer = self.main.test_function()
         if not answer:
+            return
+        if not self.confirmErasePicks():
+            print("Correlation picking cancelled")
             return
         self.main.function = "corr_pick"
         self.setHelp(self.cpick_text)

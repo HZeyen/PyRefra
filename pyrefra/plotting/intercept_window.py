@@ -11,12 +11,19 @@ shots from the intercept times, interfaces joined between the shots;
 hovering a shot shows its rays. The misfit between the picks and the
 hodochrones is updated at every mouse move.
 
+A validated hodochrone can be edited (button or right click > Edit a
+hodochrone...): its breakpoints are then dragged with the mouse, the model
+following live; a position that breaks the rules above is refused.
+
 Mouse and keys in the upper panel:
-    right click         menu: pick a hodochrone, validate, undo, delete...
+    right click         menu: pick or edit a hodochrone, validate, undo,
+                        delete...
     left click          add a breakpoint to the hodochrone being drawn
+    left drag           (editing) move the breakpoint under the mouse
     Backspace           remove the last breakpoint
     Enter               validate the hodochrone
-    Esc                 cancel the hodochrone
+    Esc                 cancel the hodochrone (editing: back to the
+                        hodochrone as it was)
 """
 
 import os
@@ -43,6 +50,8 @@ DRAW_COLOR = "black"
 REFUSED_COLOR = "#c0392b"
 # Distance (pixels) from a shot star within which its rays are shown
 HOVER_PIXELS = 10
+# Distance (pixels) from a breakpoint within which it is grabbed (editing)
+GRAB_PIXELS = 8
 # Smallest and largest share of the height for the true-scale section
 SECTION_SHARE = (0.3, 0.7)
 SECTION_TITLE = "Ground Velocity Section"
@@ -214,6 +223,34 @@ class BranchDialog(QtWidgets.QDialog):
         return self.shot_box.currentData(), self.dir_box.currentData()
 
 
+class EditDialog(QtWidgets.QDialog):
+    """Choice of the validated hodochrone to edit."""
+
+    def __init__(self, picks, branches, default=None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Edit a hodochrone")
+        form = QtWidgets.QFormLayout(self)
+        self.box = QtWidgets.QComboBox()
+        for b in branches:
+            self.box.addItem(f"Shot {b.shot+1} {direction_name(b.direction)}"
+                             f"   (x = {picks[b.shot]['x']:.2f} m, "
+                             f"{b.n_segments} layer(s))",
+                             (b.shot, b.direction))
+        if default is not None:
+            self.box.setCurrentIndex(default)
+        form.addRow("Hodochrone:", self.box)
+        form.addRow(QtWidgets.QLabel(
+            "Then drag its breakpoints (squares) with the mouse."))
+        box = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok
+                                         | QtWidgets.QDialogButtonBox.Cancel)
+        box.accepted.connect(self.accept)
+        box.rejected.connect(self.reject)
+        form.addRow(box)
+
+    def choice(self):
+        return self.box.currentData()
+
+
 class InterceptTimesWindow(QtWidgets.QWidget):
     """Interactive intercept-time interpretation of the picks."""
 
@@ -238,6 +275,10 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         self.section = None
         self.ray_artists = []
         self.hover_shot = None
+        # editing a validated hodochrone; index of the breakpoint dragged
+        self.editing = False
+        self.drag = None
+        self.edit_button = None
 
         self.fig = Figure()
         self.canvas = FigureCanvas(self.fig)
@@ -278,6 +319,12 @@ class InterceptTimesWindow(QtWidgets.QWidget):
                     "border-radius: 3px;} QPushButton:pressed "
                     "{background-color: #555555;}")
             b.clicked.connect(lambda _, f=slot: f())
+            if slot == self.ask_edit:
+                # enabled by redraw once a hodochrone is validated
+                self.edit_button = b
+                b.setEnabled(False)
+                b.setToolTip("Move the breakpoints of a validated "
+                             "hodochrone with the mouse")
             buttons.addWidget(b)
         side = QtWidgets.QVBoxLayout()
         side.addLayout(buttons)
@@ -306,6 +353,7 @@ class InterceptTimesWindow(QtWidgets.QWidget):
 
         self.canvas.mpl_connect("button_press_event", self.on_press)
         self.canvas.mpl_connect("motion_notify_event", self.on_move)
+        self.canvas.mpl_connect("button_release_event", self.on_release)
         self.canvas.mpl_connect("key_press_event", self.on_key)
         # true-scale section: its height depends on the window shape
         self.canvas.mpl_connect("resize_event",
@@ -314,6 +362,7 @@ class InterceptTimesWindow(QtWidgets.QWidget):
     def button_list(self):
         return (("Choose shots...", self.choose_shots),
                 ("Pick hodochrone...", self.ask_branch),
+                ("Edit hodochrone...", self.ask_edit),
                 ("Save...", self.save))
 
     def extra_controls(self):
@@ -389,10 +438,56 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         self.replaced = self.branches.pop((shot, direction), None)
         self.current = Branch(shot, p["x"], direction, t0,
                               max_layers=self.max_layers)
+        self.editing = False
+        self.drag = None
         self.cursor = None
         self.message = ""
         self.canvas.setFocus()
         self.redraw()
+
+    def ask_edit(self, x=None):
+        """Popup choosing a validated hodochrone, then edit it."""
+        branches = self.shown_branches()
+        if not branches:
+            return
+        if self.current is not None:
+            self.cancel_branch()
+            branches = self.shown_branches()
+        default = None
+        if x is not None:
+            default = int(np.argmin([abs(b.x_shot - x) for b in branches]))
+        dlg = EditDialog(self.picks, branches, default, self)
+        if dlg.exec_():
+            self.start_edit(dlg.choice())
+
+    def start_edit(self, key):
+        """Edit a copy of a validated hodochrone; Esc restores the original."""
+        b = self.branches.pop(key)
+        self.replaced = b
+        self.current = Branch(b.shot, b.x_shot, b.direction, b.t0,
+                              list(b.points), b.max_layers)
+        self.editing = True
+        self.drag = None
+        self.cursor = None
+        self.message = ""
+        self.canvas.setFocus()
+        self.redraw()
+
+    def end_edit(self):
+        self.editing = False
+        self.drag = None
+        self.canvas.unsetCursor()
+
+    def grabbed_point(self, event):
+        """Index of the breakpoint (not the shot) under the mouse, or None."""
+        if self.current is None or event.inaxes is not self.ax_data or \
+                self.current.n_segments < 1:
+            return None
+        pts = np.array(self.current.points[1:])
+        px = self.ax_data.transData.transform(pts)
+        dist = np.hypot(px[:, 0] - event.x, px[:, 1] - event.y)
+        i = int(np.argmin(dist))
+        return i + 1 if dist[i] <= GRAB_PIXELS else None
 
     def click(self, x, t):
         """Add a breakpoint to the branch being drawn."""
@@ -421,6 +516,7 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         self.current = None
         self.replaced = None
         self.cursor = None
+        self.end_edit()
         self.message = (f"Hodochrone of shot {b.shot+1} "
                         f"{direction_name(b.direction)} validated.")
         self.redraw()
@@ -434,7 +530,9 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         self.current = None
         self.replaced = None
         self.cursor = None
-        self.message = "Hodochrone cancelled."
+        self.message = "Edit cancelled: hodochrone restored." \
+            if self.editing else "Hodochrone cancelled."
+        self.end_edit()
         self.redraw()
 
     def delete_branch(self, key):
@@ -450,7 +548,13 @@ class InterceptTimesWindow(QtWidgets.QWidget):
             self.context_menu(event)
         elif (event.button == 1 and event.inaxes is self.ax_data
               and self.current is not None):
-            self.click(event.xdata, event.ydata)
+            i = self.grabbed_point(event) if self.editing else None
+            if i is None:
+                self.click(event.xdata, event.ydata)
+            else:
+                self.drag = i
+                self.cursor = None
+                self.canvas.setCursor(QtCore.Qt.ClosedHandCursor)
 
     def on_move(self, event):
         if self.current is None:
@@ -460,13 +564,34 @@ class InterceptTimesWindow(QtWidgets.QWidget):
                 self.draw_rays(shot)
                 self.canvas.draw_idle()
             return
-        if event.inaxes is self.ax_data:
+        if self.drag is not None:
+            # the breakpoint follows the mouse while its position is allowed;
+            # the whole figure is redrawn, so that the model follows
+            if event.inaxes is self.ax_data:
+                reason = self.current.move_point(self.drag, event.xdata,
+                                                 event.ydata)
+                self.message = "" if reason is None else \
+                    f"Position refused: {reason}."
+                self.redraw()
+            return
+        over = self.editing and self.grabbed_point(event) is not None
+        if self.editing:
+            self.canvas.setCursor(QtCore.Qt.OpenHandCursor if over else
+                                  QtCore.Qt.ArrowCursor)
+        if event.inaxes is self.ax_data and not over:
             self.cursor = (event.xdata, event.ydata)
         else:
             self.cursor = None
         self.draw_current()
         self.update_summary()
         self.canvas.draw_idle()
+
+    def on_release(self, event):
+        if self.drag is None:
+            return
+        self.drag = None
+        self.canvas.setCursor(QtCore.Qt.OpenHandCursor)
+        self.redraw()
 
     def on_key(self, event):
         if self.current is None:
@@ -491,6 +616,8 @@ class InterceptTimesWindow(QtWidgets.QWidget):
             menu.addAction("Pick a hodochrone...",
                            lambda: self.ask_branch(event.xdata))
             if self.shown_branches():
+                menu.addAction("Edit a hodochrone...",
+                               lambda: self.ask_edit(event.xdata))
                 sub = menu.addMenu("Delete hodochrone")
                 for b in self.shown_branches():
                     key = (b.shot, b.direction)
@@ -524,6 +651,8 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         self.draw_model()
         self.hover_shot = None
         self.update_summary()
+        if self.edit_button is not None:
+            self.edit_button.setEnabled(bool(self.shown_branches()))
         self.canvas.draw_idle()
 
     def draw_picks(self):
@@ -542,7 +671,8 @@ class InterceptTimesWindow(QtWidgets.QWidget):
         ax.grid(alpha=0.3)
         title = "Picks of the chosen shots (stars: shots)"
         if self.current is not None:
-            title = (f"Drawing shot {self.current.shot+1} "
+            verb = "Editing" if self.editing else "Drawing"
+            title = (f"{verb} shot {self.current.shot+1} "
                      f"{direction_name(self.current.direction)}")
         ax.set_title(title, fontsize="medium")
         self.draw_shot_legend(ax)
@@ -843,6 +973,14 @@ class InterceptTimesWindow(QtWidgets.QWidget):
             text = ("Right click > Pick a hodochrone... (or the button) to "
                     "interpret a shot. Right click also deletes or saves. "
                     "Hover a shot star to see its rays in the section.")
+        elif self.editing:
+            b = self.current
+            side = "right" if b.direction > 0 else "left"
+            text = (f"Shot {b.shot+1}: drag a breakpoint (square) to move it, "
+                    "the model follows; left click elsewhere adds a "
+                    f"breakpoint towards the {side}. Backspace: remove last "
+                    "point - Enter or right click > OK: validate - Esc: "
+                    "cancel (hodochrone as before editing).")
         else:
             b = self.current
             side = "right" if b.direction > 0 else "left"

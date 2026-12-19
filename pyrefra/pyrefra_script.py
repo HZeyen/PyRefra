@@ -12,7 +12,9 @@ from pathlib import Path
 from PyQt5 import QtWidgets
 # sys.path.append("..")
 
-from pyrefra import Pyrefra
+# The start screen imports PyQt5 only: it is shown before the slow import of
+# Pyrefra (obspy, matplotlib, pyGIMLi)
+from pyrefra.splash import show_splash, close_splash
 
 if __name__ == "__main__":
     dir0 = os.getcwd()
@@ -60,6 +62,10 @@ if __name__ == "__main__":
 
     try:
         app = QtWidgets.QApplication(sys.argv)
+        splash = show_splash(app)
+        from pyrefra import Pyrefra
+# Close the start screen before the file dialog opens, so it never hides it
+        close_splash(splash)
         sys._excepthook = sys.excepthook
         sys.excepthook = my_exception_hook
         main = Pyrefra.Main(str(top), dir0)

@@ -100,6 +100,29 @@ class Branch:
             self.points.append((float(x), float(t)))
         return reason
 
+    def check_move(self, i, x, t):
+        """
+        Return None if breakpoint i may be moved to (x, t), else the reason
+        why it is refused. The first point (the shot) cannot be moved.
+        """
+        if not 0 < i < len(self.points):
+            return "the start point at the shot cannot be moved"
+        pts = list(self.points)
+        pts[i] = (float(x), float(t))
+        b = Branch(self.shot, self.x_shot, self.direction, self.t0,
+                   [pts[0]], self.max_layers)
+        for p in pts[1:]:
+            reason = b.add_point(*p)
+            if reason is not None:
+                return reason
+        return None
+
+    def move_point(self, i, x, t):
+        reason = self.check_move(i, x, t)
+        if reason is None:
+            self.points[i] = (float(x), float(t))
+        return reason
+
     def with_point(self, x, t):
         """Copy of the branch with one more breakpoint (not checked)."""
         return Branch(self.shot, self.x_shot, self.direction, self.t0,

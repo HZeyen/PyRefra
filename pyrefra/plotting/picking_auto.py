@@ -98,6 +98,26 @@ class AutoPickMixin:
             self.main.function = function
         return True
 
+    def clickCoordinates(self, event):
+        """
+        Data coordinates (x, time) of a mouse click. A click slightly outside
+        of the axes (e.g. beside the first or last trace) has no data
+        coordinates: they are taken from the pixel position. The time is kept
+        inside the record.
+
+        Returns
+        -------
+        (x, t) or None if the click has no position.
+        """
+        x, t = event.xdata, event.ydata
+        if x is None or t is None:
+            if event.x is None or event.y is None:
+                return None
+            x, t = self.axes[self.fig_plotted].transData.inverted().transform(
+                (event.x, event.y))
+        t_end = self.data.t0+(self.data.nsamp-1)*self.data.dt
+        return float(x), float(min(max(t, self.data.t0), t_end))
+
     def corrPick(self):
         """
         Function does semi-automatic picking using cross-correlation
@@ -514,6 +534,26 @@ class AutoPickMixin:
         xp = np.pad(x, npad, mode="reflect")
         trg = trigger.recursive_sta_lta(xp, nsta, nlta)
         return trg[npad:npad+len(x)]
+
+    @staticmethod
+    def zeroCrossingBefore(v, j):
+        """
+        Go back from sample j until the signal is below 10% of its value at
+        j (near the zero crossing before the swing). The test is the same for
+        a positive and for a negative swing: with the signed value, a negative
+        swing was already "below" at sample j and the pick did not move.
+
+        Returns
+        -------
+        int or None
+            Sample number, None if the signal never gets that small.
+        """
+        sgn = 1. if v[j] >= 0 else -1.
+        alim = abs(v[j])*0.1
+        for k in range(j, 0, -1):
+            if sgn*v[k] < alim:
+                return k
+        return None
 
     def Sta_Lta(self):
         """

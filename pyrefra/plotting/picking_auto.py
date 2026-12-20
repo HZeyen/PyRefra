@@ -7,7 +7,7 @@ Contains the following Class:
 """
 
 import numpy as np
-from PyQt5 import QtCore, QtWidgets
+from PyQt5 import QtCore
 from obspy.signal import trigger
 from obspy.signal.filter import bandpass, highpass, lowpass
 from .regression import best_lines, l1_regres
@@ -65,38 +65,6 @@ class AutoPickMixin:
         dif = np.array(dif)
         di = im[np.argmax(dif)]
         return di
-
-    def confirmErasePicks(self):
-        """
-        Warn that the automatic picking replaces the picks of the shot on the
-        screen and, if the user agrees, erase them (screen and picks.dat).
-        No question if the shot has no pick.
-
-        Returns
-        -------
-        bool
-            False if the user cancelled (nothing erased).
-        """
-        n = int(np.sum(np.array(self.traces.npick,
-                                dtype=int)[self.actual_traces] > 0))
-        if n == 0:
-            return True
-        answer = QtWidgets.QMessageBox.warning(
-            self, "Automatic picking",
-            f"Careful: this will erase the picks of this shot "
-            f"({n} traces) from the screen and from the picks file.",
-            QtWidgets.QMessageBox.Ok | QtWidgets.QMessageBox.Cancel,
-            QtWidgets.QMessageBox.Cancel)
-        if answer != QtWidgets.QMessageBox.Ok:
-            return False
-# erase_Picks refuses to run inside another picking function
-        function = self.main.function
-        self.main.function = "main"
-        try:
-            self.erase_Picks()
-        finally:
-            self.main.function = function
-        return True
 
     def clickCoordinates(self, event):
         """
@@ -162,6 +130,11 @@ class AutoPickMixin:
         else:
             umin = 2*self.dt
 
+        As in Sta_Lta, traces which already have a pick keep it (nothing is
+        erased): the search goes on from the time of that pick. To redo the
+        picks of a shot, erase them first (Ctrl-E). Only the reference trace
+        gets the manual pick.
+
         Returns
         -------
         None.
@@ -169,9 +142,6 @@ class AutoPickMixin:
         """
         answer = self.main.test_function()
         if not answer:
-            return
-        if not self.confirmErasePicks():
-            print("Correlation picking cancelled")
             return
         self.main.function = "corr_pick"
         self.setHelp(self.cpick_text)
@@ -384,6 +354,13 @@ class AutoPickMixin:
         trace = self.actual_traces[ntrac]
         off = self.traces.offset[trace]
         off_a = abs(off)
+# A trace which already has a pick keeps it (as in Sta_Lta: picks placed
+# before, by hand or with other settings, are not touched). The search goes on
+# from the time of this pick.
+        if self.traces.npick[trace] > 0:
+            n_pick = int(np.round((self.traces.pick_times[trace][0]
+                                   - self.data.t0)/self.data.dt))
+            return n_pick-self.n_pick_ref, off
         # off_r = self.off_ref
         n0 = abs(int(self.data.t0/self.data.dt))
         n_act = self.n_pick_ref+dm

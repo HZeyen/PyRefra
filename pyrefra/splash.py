@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Start screen of PyRefra: author, affiliation, logos and the references to
+Start screen of PyRefra: authors, affiliations, logos and the references to
 cite. Imports PyQt5 only, so that it can be shown before the slow imports
 (obspy, matplotlib, pyGIMLi).
 
@@ -23,8 +23,15 @@ from .version import APP_NAME, __version__
 
 RESOURCES = Path(__file__).resolve().parent / "resources"
 
-AUTHOR = ("Hermann Zeyen", "author", ["Université Paris-Saclay"],
-          [("logo_saclay.png", 46)])
+# (name, role, affiliation lines, [(logo file in resources/, height)])
+AUTHORS = [
+    ("Hermann Zeyen", "author", ["Université Paris-Saclay"],
+     [("logo_saclay.png", 46)]),
+    ("Pierre Bottelin", "contributions",
+     ["Polytech Grenoble, Grenoble-INP, UGA",
+      "ISTerre - Institut des Sciences de la Terre"],
+     [("logo_ginp.png", 46), ("logo_isterre.png", 62)]),
+]
 PYREFRA_CITATION = ("Zeyen, H. and Léger, E. (2024). PyRefra - Refraction "
                     "seismic data treatment and inversion. Computers & "
                     "Geosciences, 185, 105556. doi:10.1016/j.cageo.2024.105556")
@@ -76,10 +83,12 @@ def _logo(name, height, dpr):
     return pm
 
 
-def _author(p, x, y, dpr, width=380):
-    """Name, role, affiliation and institution logo of the author, from
-    (x, y) downwards."""
-    name, role, affiliation, logos = AUTHOR
+def _author(p, x, y, author, dpr, width=380):
+    """Name, role, affiliation lines and institution logos of an author, from
+    (x, y) downwards. The logos are on one row for all authors, below the
+    longest affiliation."""
+    name, role, affiliation, logos = author
+    n_lines = max(len(a[2]) for a in AUTHORS)
     p.setPen(QtGui.QColor(INK))
     p.setFont(_font(14, True))
     p.drawText(QtCore.QRectF(x, y, width, 26), LEFT, name)
@@ -93,12 +102,12 @@ def _author(p, x, y, dpr, width=380):
     lx = x
     for f, h in logos:
         lg = _logo(f, h, dpr)
-        p.drawPixmap(QtCore.QPointF(lx, y+72+(62-h)/2), lg)
+        p.drawPixmap(QtCore.QPointF(lx, y+53+19*n_lines+(62-h)/2), lg)
         lx += lg.width()/dpr+22
 
 
 def _header(p, dpr):
-    """Top of the start screen: PyRefra logo, name, version and author."""
+    """Top of the start screen: PyRefra logo, name, version and authors."""
     W = WIDTH
     logo = _logo("pyrefra_logo.png", 96, dpr)
     tx = 32
@@ -114,7 +123,9 @@ def _header(p, dpr):
                "Refraction seismic data treatment and tomography")
     p.drawText(QtCore.QRectF(tx, 88, W-tx-20, 20), LEFT,
                f"version {__version__}")
-    _author(p, 32, 142, dpr)
+# Authors, in two columns
+    for x, author in zip((32, 420), AUTHORS):
+        _author(p, x, 132, author, dpr)
 
 
 def _references(p, dpr):

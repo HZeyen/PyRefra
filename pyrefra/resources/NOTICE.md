@@ -4,6 +4,7 @@ The logos in this folder are used on the PyRefra start screen to show the
 authors' affiliations and the library used for the tomography:
 
 - `logo_saclay.png`: Université Paris-Saclay
+- `logo_GEOPS.png`: GEOPS (Geosciences Paris-Saclay)
 - `logo_ginp.png`: Grenoble INP - UGA and Polytech Grenoble
 - `logo_isterre.png`: ISTerre (Institut des Sciences de la Terre)
 - `logo_pygimli.png`: pyGIMLi (https://www.pygimli.org)

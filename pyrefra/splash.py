@@ -25,8 +25,8 @@ RESOURCES = Path(__file__).resolve().parent / "resources"
 
 # (name, role, affiliation lines, [(logo file in resources/, height)])
 AUTHORS = [
-    ("Hermann Zeyen", "author", ["Université Paris-Saclay"],
-     [("logo_saclay.png", 46)]),
+    ("Hermann Zeyen", "author", ["Université Paris-Saclay", "GEOPS - Géosciences Paris-Saclay"],
+     [("logo_saclay.png", 46), ("logo_GEOPS.jpg", 46)]),
     ("Pierre Bottelin", "contributions",
      ["Polytech Grenoble, Grenoble-INP, UGA",
       "ISTerre - Institut des Sciences de la Terre"],

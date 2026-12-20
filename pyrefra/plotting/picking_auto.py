@@ -18,7 +18,7 @@ class AutoPickMixin:
 
     def findNearest2ndDerivative(self, v, n0, nwin, nav):
         """
-        Find position of maximum second derivqtive nearest to a reference
+        Find position of maximum second derivative nearest to a reference
         sample
 
         Parameters
@@ -515,26 +515,86 @@ class AutoPickMixin:
     @staticmethod
     def zeroCrossingBefore(v, j):
         """
-        Go back from sample j until the signal is below 10% of its value at
-        j (near the zero crossing before the swing). The test is the same for
-        a positive and for a negative swing: with the signed value, a negative
-        swing was already "below" at sample j and the pick did not move.
+        Search maximum after automatic pick and search from there backward
+        until the sample value falls below 5% of the maximum or the minimum
+        of the absolute value of the two extrema located before the automatic
+        pick, being supposed to be a local minimum and a local maximum of the
+        noise
+
+        Parameters
+        ----------
+        v : 1D Numpy float vector
+            Contains the amplitudes of one trace
+        j : int
+            Number of the automatically determined sample within v.
 
         Returns
         -------
-        int or None
-            Sample number, None if the signal never gets that small.
+        int
+            Sample number of the replaced pick.
         """
-        sgn = 1. if v[j] >= 0 else -1.
-        alim = abs(v[j])*0.1
-        for k in range(j, 0, -1):
-            if sgn*v[k] < alim:
+        vv = abs(v)
+# Find next local maximum of absolute values after smaple j
+        for i in range(j-2, len(v)):
+            if np.isclose(vv[i], max(vv[i-2: i+3])):
+                break
+        vext = abs(v[i])*0.05
+# Search optimum pick in case the automatic pick gives a negative sample
+        if v[j] < 0.:
+# Find next local maximum before sta/lta pick
+            for k in range(j-1, 0, -1):
+                if np.isclose(v[k], max(v[k-1:k+2])):
+                    break
+# If maximum and minimum are side y side, return sample of maximum
+            if i-k == 1:
                 return k
-        return None
+# Find next local minimum before the found maximum
+            for k2 in range(k-1, 0, -1):
+                if np.isclose(v[k2], min(v[k2-1:k2+2])):
+                    break
+# Test value is the minimum value of the two extrema found before the automatic
+# pick or 5% of the extreme value found just after the automatic pick
+            test = min(abs(v[k]), abs(v[k2]))
+            test = max(test, vext)
+# Search backward from the extreme value after the pick until a sample has a
+# value larger than the one of the test value (attention: values are expected
+# to be negative, so larger means smaller negative value).
+# If such a value is found, return its position. If not, return position of
+# maximum before the automatic pick.
+            for kk in range(i, k-1, -1):
+                if v[kk] > -test:
+                    return kk
+            return k
+# Search optimum pick in case the automatic pick gives a positive sample
+        else:
+# Find next local minimum before sta/lta pick
+            for k in range(j-1, 0, -1):
+                if np.isclose(v[k], min(v[k-1:k+2])):
+                    break
+# If maximum and minimum are side y side, return sample of minimum
+            if i-k == 1:
+                return k
+# Find next local maximum before the found minimum
+            for k2 in range(k-1, 0, -1):
+                if np.isclose(v[k2], max(v[k2-1:k2+2])):
+                    break
+# Test value is the minimum value of the two extrema found before the automatic
+# pick or 5% of the extreme value found just after the automatic pick
+            test = min(abs(v[k]), abs(v[k2]))
+            test = max(test, vext)
+# Search backward from the extreme value after the pick until a sample has a
+# value smaller than the one of the test value.
+# If such a value is found, return its position. If not, return position of
+# minimum before the automatic pick.
+            for kk in range(i, k-1, -1):
+                if v[kk] < test:
+                    return kk
+            return k
 
     def Sta_Lta(self):
         """
-        Calculate first arrival times using Sta-Lta method
+        Calculate first arrival times using Sta-Lta method.
+        If a pick exists already for a trace, skip this trace.
 
         Returns
         -------

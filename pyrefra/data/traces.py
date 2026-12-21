@@ -17,7 +17,7 @@ class Traces():
         saveGimli
     """
 
-    def __init__(self, main):
+    def __init__(self, main, positions=None):
         self.file = []
         self.trace = []
         self.shot = []
@@ -48,33 +48,71 @@ class Traces():
         self.data = main.data
         self.main = main
         self.xcdp = []
+# Get area of shot and receiver positions
+        shot_posx = np.array([self.geom.sht_dict[d]["x"] for d in self.geom.sht_dict])
+        shot_posy = np.array([self.geom.sht_dict[d]["y"] for d in self.geom.sht_dict])
+        rec_posx = np.array([self.geom.rec_dict[d]["x"] for d in self.geom.rec_dict])
+        rec_posy = np.array([self.geom.rec_dict[d]["y"] for d in self.geom.rec_dict])
+        self.shots_xmin_all = shot_posx.min()
+        self.shots_xmax_all = shot_posx.max()
+        self.shots_ymin_all = shot_posy.min()
+        self.shots_ymax_all = shot_posy.max()
+        self.recs_xmin_all = rec_posx.min()
+        self.recs_xmax_all = rec_posx.max()
+        self.recs_ymin_all = rec_posy.min()
+        self.recs_ymax_all = rec_posy.max()
+        if positions is None:
+            self.shots_xmin = self.shots_xmin_all
+            self.shots_xmax = self.shots_xmax_all
+            self.shots_ymin = self.shots_ymin_all
+            self.shots_ymax = self.shots_ymax_all
+            self.recs_xmin = self.recs_xmin_all
+            self.recs_xmax = self.recs_xmax_all
+            self.recs_ymin = self.recs_ymin_all
+            self.recs_ymax = self.recs_ymax_all
+        else:
+            self.shots_xmin, self.shots_xmax, self.shots_ymin, self.shots_ymax,\
+            self.recs_xmin, self.recs_xmax, self.recs_ymin, self.recs_ymax = positions
+
 # Prepare dictionaries for shot and receiver points. For every shot and
 #    receiver point, three lists are prepared
         self.sht_pt_dict = {}
         for ns in self.geom.sht_dict.keys():
-            self.sht_pt_dict[ns] = {}
-            self.sht_pt_dict[ns]["file"] = []
-            self.sht_pt_dict[ns]["trace"] = []
-            self.sht_pt_dict[ns]["receiver"] = []
-            self.sht_pt_dict[ns]["axes"] = []
+            xs = self.geom.sht_dict[ns]["x"]
+            ys = self.geom.sht_dict[ns]["y"]
+            if (self.shots_xmin <= xs <= self.shots_xmax) and\
+                    (self.shots_ymin <= ys <= self.shots_ymax):
+                self.sht_pt_dict[ns] = {}
+                self.sht_pt_dict[ns]["file"] = []
+                self.sht_pt_dict[ns]["trace"] = []
+                self.sht_pt_dict[ns]["receiver"] = []
+                self.sht_pt_dict[ns]["axes"] = []
+        shot_keys = list(self.sht_pt_dict.keys())
         self.rec_pt_dict = {}
         for nr in self.geom.rec_dict.keys():
-            self.rec_pt_dict[nr] = {}
-            self.rec_pt_dict[nr]["file"] = []
-            self.rec_pt_dict[nr]["trace"] = []
-            self.rec_pt_dict[nr]["shot"] = []
-            self.rec_pt_dict[nr]["axes"] = []
+            xr = self.geom.rec_dict[nr]["x"]
+            yr = self.geom.rec_dict[nr]["y"]
+            if (self.recs_xmin <= xr <= self.recs_xmax) and\
+                    (self.recs_ymin <= yr <= self.recs_ymax):
+                self.rec_pt_dict[nr] = {}
+                self.rec_pt_dict[nr]["file"] = []
+                self.rec_pt_dict[nr]["trace"] = []
+                self.rec_pt_dict[nr]["shot"] = []
+                self.rec_pt_dict[nr]["axes"] = []
+        rec_keys = list(self.rec_pt_dict.keys())
         self.off_pt_dict = {}
 # Prepare dictionaries for shot and receiver points. For every shot and
 #    receiver point, three lists are prepared
         ntr = -1
         for nf, s in enumerate(self.data.st):
             for nt, tr in enumerate(s):
+                nsht = int(tr.stats.seg2['SOURCE_STATION_NUMBER'])-1
+                nrec = int(tr.stats.seg2['RECEIVER_STATION_NUMBER'])-1
+                if nsht not in shot_keys or nrec not in rec_keys:
+                    continue
                 ntr += 1
                 self.file.append(nf)
                 self.trace.append(nt)
-                nsht = int(tr.stats.seg2['SOURCE_STATION_NUMBER'])-1
-                nrec = int(tr.stats.seg2['RECEIVER_STATION_NUMBER'])-1
                 self.sht_rec_dict[(nsht, nrec)] = ntr
                 self.shot.append(nsht)
                 self.receiver.append(nrec)

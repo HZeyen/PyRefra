@@ -122,6 +122,7 @@
     <addaction name="Attenuation"/>
     <addaction name="Pseudo_velocity"/>
     <addaction name="air_wave"/>
+    <addaction name="choose_positions"/>
    </widget>
    <widget class="QMenu" name="Picking">
     <property name="title">
@@ -951,6 +952,23 @@
    </property>
    <property name="shortcut">
     <string>Shift+G</string>
+   </property>
+  </action>
+  <action name="choose_positions">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Choose positions </string>
+   </property>
+   <property name="toolTip">
+    <string>Choose positions of shots and receivers to be used</string>
+   </property>
+   <property name="shortcut">
+    <string>C</string>
+   </property>
+   <property name="iconVisibleInMenu">
+    <bool>false</bool>
    </property>
   </action>
  </widget>

@@ -724,8 +724,6 @@ class GatherMixin:
         #     self.canvas.blit(self.axes[self.fig_plotted].bbox)
         # except:
         #     pass
-# Change_colors is only meant for plot of tomography result, so deactivate it
-        self.Change_colors.setEnabled(False)
         self.main.function = "main"
 
     def plotFG(self, isht=0):

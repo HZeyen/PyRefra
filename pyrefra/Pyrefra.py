@@ -61,6 +61,7 @@ Contains the following classes:
 
 import os
 from signal import signal, SIGINT
+from copy import deepcopy
 from PyQt5 import QtWidgets, QtCore
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QSlider, QLabel, QRadioButton, QButtonGroup)
@@ -233,6 +234,10 @@ class Main(QtWidgets.QWidget):
         self.window.Attenuation.triggered.connect(self.utilities.atten_amp)
         self.window.Pseudo_velocity.triggered.connect(self.utilities.pseudo)
         self.window.air_wave.triggered.connect(self.utilities.air_wave)
+        if self.dim_flag == 2:
+            self.window.choose_positions.setIconVisibleInMenu(True)
+            self.window.choose_positions.setEnabled(True)
+        self.window.choose_positions.triggered.connect(self.choose_traces)
 # Actions for menu Picking
         self.window.ManualPicks.triggered.connect(self.window.pickManual)
         self.window.AmpPicks.triggered.connect(self.window.ampPicks)
@@ -324,6 +329,7 @@ class Main(QtWidgets.QWidget):
             else:
                 self.function = "main"
         return True
+
 
     def eventFilter(self, obj, event):
         """
@@ -460,7 +466,6 @@ class Main(QtWidgets.QWidget):
                 not os.path.exists("line.config"):
             os.rename('PyRefra.config', 'line.config')
 
-
         def get_config():
             """
             Read file line.config.
@@ -500,10 +505,10 @@ class Main(QtWidgets.QWidget):
                         color = bool(t[0])
                 index = t[0].lower()
                 if "title" in index:
-                    title = t[1]
+                    title = t[1].strip()
                     continue
                 if "start" in index:
-                    start = t[1]
+                    start = t[1].strip()
                     continue
                 if "dimension" in index:
                     dimension =  int(t[1])
@@ -525,11 +530,11 @@ class Main(QtWidgets.QWidget):
             if len(np.where(self.direction_start == self.dir_start)[0]) > 0:
                 self.dir_end = self.direction_end[
                         np.where(self.direction_start == self.dir_start)[0][0]]
-                print(f"Profile direction: {self.dir_start}-{self.dir_end}")
+                print(f"Profile direction: {self.dir_start}->{self.dir_end}")
             else:
                 self.dir_start = ""
                 self.dir_end = ""
-                print("Profile direction in file PyRefra incorrect: "
+                print("Profile direction in file line.config incorrect: "
                       + f"*{self.dir_start}*")
             print(f"Acquisition dimension is {self.dim_flag}D")
         else:
@@ -576,7 +581,7 @@ class Main(QtWidgets.QWidget):
                     fo.write(f"Start: {self.dir_start}\n")
                     fo.write(f"Dimension: {self.dim_flag}\n")
                 print(f"{self.title}\n"
-                      + f"Profile direction: {self.dir_start}-{self.dir_end}"
+                      + f"Profile direction: {self.dir_start}->{self.dir_end}"
                       + f"Acquisition dimension is {self.dim_flag}D")
             else:
                 self.title = self.dir0
@@ -595,8 +600,57 @@ class Main(QtWidgets.QWidget):
         self.data = Data(self)
         self.data.readData(self.files)
         self.traces = Traces(self)
+        self.traces_all = Traces(self)
         print("")
         self.function = "main"
+
+    def choose_traces(self):
+        self.function = "choose_traces"
+        results, okButton = self.dialog(
+            ["Shot positions", "All shots",
+             "@0:xmin [m]", "@0:xmax [m]", "@0:ymin [m]", "@0:ymax [m]",
+             "\n\nReceiver positions", "All receivers",
+             "@0:xmin [m]", "@0:xmax [m]", "@0:ymin [m]", "@0:ymax [m]"],
+            ["l", "C", "e", "e", "e", "e", "l", "C", "e", "e", "e", "e"],
+            ["b", 0, self.traces.shots_xmin, self.traces.shots_xmax,
+             self.traces.shots_ymin, self.traces.shots_ymax, "b", 0,
+             self.traces.recs_xmin, self.traces.recs_xmax,
+             self.traces.recs_ymin, self.traces.recs_ymax],
+            "Choose shots and receivers")
+        if not okButton:
+            print("Choosing shot and receiver points abandoned")
+            return
+        if int(results[1]) < 0:
+            shots_xmin = float(results[2])
+            shots_xmax = float(results[3])
+            shots_ymin = float(results[4])
+            shots_ymax = float(results[5])
+        else:
+            shots_xmin = self.traces.shots_xmin_all
+            shots_xmax = self.traces.shots_xmax_all
+            shots_ymin = self.traces.shots_ymin_all
+            shots_ymax = self.traces.shots_ymax_all
+        if int(results[7]) < 0:
+            recs_xmin = float(results[8])
+            recs_xmax = float(results[9])
+            recs_ymin = float(results[10])
+            recs_ymax = float(results[11])
+        else:
+            recs_xmin = self.traces.recs_xmin_all
+            recs_xmax = self.traces.recs_xmax_all
+            recs_ymin = self.traces.recs_ymin_all
+            recs_ymax = self.traces.recs_ymax_all
+        self.traces = Traces(self,
+            (shots_xmin, shots_xmax, shots_ymin, shots_ymax,
+             recs_xmin, recs_xmax, recs_ymin, recs_ymax))
+        self.function = "main"
+        self.window.traces = self.traces
+        self.utilities.traces = self.traces
+        self.window.sg_flag = True
+        self.window.fg_flag = False
+        self.window.dg_flag = False
+        self.window.rg_flag = False
+        self.window.plotSG()
 
     def handler(self, signal_received, frame):
         """
@@ -957,9 +1011,9 @@ class Dialog(QtWidgets.QWidget):
             fields will only be shown after checking a box.
         values (list, string, float or int): initial values for LineEdit
             - Initial values for LineEdit fields (float, int or str)
-            - None for comboboxes
+            - None or number of default field starting with 0 for comboboxes
             - >0 for check box if it should be checked from the beginning,
-              0 else.
+              0 or None else.
             - Number of radiobutton to be activated by default (natural
               numbering, starting at 1, not at 0).
             - For labels, it may be "b" (bold text), "i" (italic) or anything

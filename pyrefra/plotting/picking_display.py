@@ -32,7 +32,7 @@ class PickDisplayMixin:
 
         """
 # Check which trace of the actual gather is the first one plotted on the
-# screen. Traces actually plotted on the screen ares stored in self.tr, the
+# screen. Traces actually plotted on the screen are stored in self.tr, the
 # ones of the actual gather are stored in self.actual_traces.
         if np.sum(np.array(
                 self.traces.npick, dtype=int)[self.actual_traces]) > 0:

@@ -66,6 +66,8 @@ from PyQt5 import QtWidgets, QtCore
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (QSlider, QLabel, QRadioButton, QButtonGroup)
 from PyQt5.QtGui import QWindow
+from PyQt5 import QtGui
+import ctypes
 import numpy as np
 import sys
 from .data.files import Files
@@ -181,6 +183,8 @@ class Main(QtWidgets.QWidget):
 # Initialize utility routines
         self.utilities = Utilities(self)
         QtWidgets.qApp.installEventFilter(self)
+        # self.key_monitor = KeyMonitor()
+        # QtWidgets.QApplication.instance().installEventFilter(self.key_monitor)
 
 # Define actions for Menu buttons
 # Actions for Menu File
@@ -354,38 +358,48 @@ class Main(QtWidgets.QWidget):
             if self.function == "main":
                 if event.key() == 43:
                     self.window.changeAmp(1)
-                elif event.key() == 45:
+                    return True
+                if event.key() == 45:
                     self.window.changeAmp(-1)
+                    return True
 # If Left arrow is pressed, choose next block to be plotted to the left
-                elif event.key() == 16777234:
+                if event.key() == 16777234:
                     self.window.nextBlock(-1)
+                    return True
 # If Right arrow is pressed, choose next block to be plotted to the right
-                elif event.key() == 16777236:
+                if event.key() == 16777236:
                     self.window.nextBlock(1)
+                    return True
 # X toggles the display of trace numbers at the cursor position
-                elif event.key() == QtCore.Qt.Key_X:
+                if event.key() == QtCore.Qt.Key_X:
                     self.window.toggleHover()
+                    return True
 # X toggles the display of trace numbers at the cursor position
-                elif event.key() == QtCore.Qt.Key_X:
+                if event.key() == QtCore.Qt.Key_X:
                     self.window.toggleHover()
+                    return True
 # in pickMove function, the keyboard arrows are checkes with possible SHFT
 # and CTRL
 # If Left arrow is pressed, choose next trace to the left
             elif self.function == "pick_move":
                 if event.key() == 16777234:
                     self.window.shiftPickTrace(-1)
+                    return True
 # If Right arrow is pressed, choose next trace to the right
 # If Up key is pressed, move pick upwards
-                elif event.key() == 16777236:
+                if event.key() == 16777236:
                     self.window.shiftPickTrace(1)
+                    return True
 # With shift by 10 samples
-                elif event.key() == 16777235:
+                if event.key() == 16777235:
                     if event.modifiers() & Qt.ShiftModifier:
                         self.window.movePick(10)
+                        return True
 # With CTRL by 1 milisecond
-                    elif event.modifiers() & Qt.ControlModifier:
+                    if event.modifiers() & Qt.ControlModifier:
                         nshift = 0.001/self.data.dt
                         self.window.movePick(nshift)
+                        return True
 #  Without modifier by 1 sample
                     else:
                         self.window.movePick(1)
@@ -394,50 +408,59 @@ class Main(QtWidgets.QWidget):
                 elif event.key() == 16777237:
                     if event.modifiers() & Qt.ShiftModifier:
                         self.window.movePick(-10)
+                        return True
 # With CTRL by 1 milisecond
-                    elif event.modifiers() & Qt.ControlModifier:
+                    if event.modifiers() & Qt.ControlModifier:
                         nshift = 0.001/self.data.dt
                         self.window.movePick(-nshift)
+                        return True
 # Without modifier by 1 sample
-                    else:
-                        self.window.movePick(-1)
+                    self.window.movePick(-1)
+                    return True
 # in pickMove function, the keyboard arrows are checkes with possible SHFT
 # and CTRL
 # If Left arrow is pressed, choose next trace to the left
             elif self.function == "change_pick_uncertainty":
                 if event.key() == 16777234:
                     self.window.shiftPickTrace(-1)
+                    return True
 # If Right arrow is pressed, choose next trace to the right
-                elif event.key() == 16777236:
+                if event.key() == 16777236:
                     self.window.shiftPickTrace(1)
+                    return True
 # If Up key is pressed, move pick upwards
 # With shift by 10 samples
-                elif event.key() == 16777235:
+                if event.key() == 16777235:
                     if event.modifiers() & Qt.ShiftModifier:
                         self.window.changeUnc(10)
+                        return True
 # With CTRL by 1 milisecond
-                    elif event.modifiers() & Qt.ControlModifier:
+                    if event.modifiers() & Qt.ControlModifier:
                         nshift = 0.001/self.data.dt
                         self.window.changeUnc(nshift)
+                        return True
 # Without modifier by 1 sample
-                    else:
-                        self.window.changeUnc(1)
+                    self.window.changeUnc(1)
+                    return True
 # If Down key is pressed, move pick upwards
 # With shift by 10 samples
-                elif event.key() == 16777237:
+                if event.key() == 16777237:
                     if event.modifiers() & Qt.ShiftModifier:
                         self.window.changeUnc(-10)
+                        return True
 # With CTRL by 1 milisecond
-                    elif event.modifiers() & Qt.ControlModifier:
+                    if event.modifiers() & Qt.ControlModifier:
                         nshift = 0.001/self.data.dt
                         self.window.changeUnc(-nshift)
+                        return True
 # Without modifier by 1 sample
-                    else:
-                        self.window.changeUnc(-1)
-            elif self.function == "vfilt":
+                    self.window.changeUnc(-1)
+                    return True
+            if self.function == "vfilt":
                 if self.window.verticalSlider.isVisible() and \
                         event.key() == 16777220:
                     self.window.verticalSlider.setVisible(False)
+                    return True
         return QtWidgets.QWidget.eventFilter(self, obj, event)
 
     def file_open(self):
@@ -650,7 +673,32 @@ class Main(QtWidgets.QWidget):
         self.window.fg_flag = False
         self.window.dg_flag = False
         self.window.rg_flag = False
+        # for w in QtWidgets.QApplication.topLevelWidgets():
+        #     if isinstance(w, QtWidgets.QMenu):
+        #         w.close()
+        # self.window.raise_()
+        # self.window.activateWindow()
         self.window.plotSG()
+
+    def refresh_shortcuts(self, window):
+        """
+        Reinstalls all keyboard shortcuts.
+
+        Parameters
+        ----------
+        window : Class Window
+            Main window where the menus are attached to
+
+        Returns
+        -------
+        None
+        """
+        actions = window.findChildren(QtWidgets.QAction)
+        for action in actions:
+            shortcuts = action.shortcuts()
+            if shortcuts:
+                action.setShortcuts([])
+                action.setShortcuts(shortcuts)
 
     def handler(self, signal_received, frame):
         """
@@ -819,10 +867,11 @@ class Main(QtWidgets.QWidget):
                     check.append(None)
                     c_flag = -1
                     r_flag = -1
+
             D = Dialog(lab, typ, val, title)
-            D.Dfinish = False
-            while (D.Dfinish is not True):
-                QtCore.QCoreApplication.processEvents()
+            result = D.exec_()
+# For some reason, Dialog breaks all keyboard shortcuts. Install them again
+            self.refresh_shortcuts(self.window)
 
             results = []
             for i in range(len(labels)):
@@ -953,7 +1002,7 @@ class Main(QtWidgets.QWidget):
         self.function = "main"
 
 
-class Dialog(QtWidgets.QWidget):
+class Dialog(QtWidgets.QDialog):
     """
     Created on Tue Sep 13 12:50:26 2022
     @author: Hermann
@@ -1023,9 +1072,10 @@ class Dialog(QtWidgets.QWidget):
     """
 # Create window
 
-    def __init__(self, labels, types, values=None, title="Title"):
+    def __init__(self, labels, types, values=None, title="Title", parent=None):
         import numpy as np
-        super(Dialog, self).__init__()
+        # super(Dialog, self).__init__()
+        super().__init__(parent)
         nlab = len(labels)
         self.labels = labels
         self.types = types
@@ -1151,7 +1201,7 @@ class Dialog(QtWidgets.QWidget):
         self.setWindowFlags(QtCore.Qt.WindowStaysOnTopHint)
 #        self.setModal(True)
         self.setWindowTitle(title)
-        self.show()
+        # self.show()
 
     def radio_checked(self, button):
         self.radio = True
@@ -1252,12 +1302,14 @@ class Dialog(QtWidgets.QWidget):
                 n_checked += 1
         self.Dfinish = True
         self.Dbutton = True
-        self.close()
+        # self.close()
+        self.accept()
 
     def on_CancelButton_clicked(self):
         self.Dfinish = True
         self.Dbutton = False
-        self.close()
+        # self.close()
+        self.reject()
 
 
 class Seg2_Slide(QtWidgets.QSlider):
@@ -1374,3 +1426,19 @@ class Seg2_Slide(QtWidgets.QSlider):
         Close slider when mouse button released
         """
         self.sld.setVisible(False)
+
+
+class KeyMonitor(QtCore.QObject):
+
+    def eventFilter(self, obj, event):
+        if event.type() in (
+            QtCore.QEvent.KeyPress,
+            QtCore.QEvent.KeyRelease
+        ):
+            print("KEY EVENT:",
+                  event.type(),
+                  event.key(),
+                  event.modifiers(),
+                  type(obj).__name__)
+
+        return False

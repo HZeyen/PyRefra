@@ -34,7 +34,7 @@ import os
 import sys
 import ctypes
 import numpy as np
-from PyQt5 import QtWidgets, QtGui
+from PyQt5 import QtWidgets, QtGui, QtCore
 from PyQt5.uic import loadUiType
 from matplotlib.colors import TABLEAU_COLORS
 from matplotlib.figure import Figure
@@ -96,8 +96,10 @@ class Window(CanvasMixin, ZoomMixin, RenderMixin, GatherMixin,
         self.hover_on = False
         self.hover_ann = None
         self.hover_bg = None
+
 # Set up main window based on file window.ui created with QT Designer
         self.setupUi(self)
+
 # Put the seismogram into a "Signal" tab and add a "Table" tab
         self.setupTabs()
 # main points to class Main (file PyRefra.py)

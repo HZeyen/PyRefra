@@ -1476,6 +1476,14 @@ class Utilities:
                 ["e", "e", "c", "c"],
                 [int(self.fmin), int(self.fmax), None, None],
                 "Frequency filter")
+            print("\nokButton after Filter: ",okButton)
+
+            if not okButton:
+                print("Frequency filter cancelled")
+                self.window.setHelp(self.window.main_text)
+                self.high_cut_flag = False
+                self.low_cut_flag = False
+                return False
 
             if okButton and results[2] < 0:
                 if int(results[3]) < 0:
@@ -1495,6 +1503,7 @@ class Utilities:
                 print(f"Low-cut  frequency: {int(self.fmin)}\n"
                       + f"High-cut frequency: {int(self.fmax)}")
                 return True
+
         ndat = np.size(self.window.v[0, :])
         tr_spec = self.window.actual_traces[tr1:tr2]
         F = np.zeros(ndat, dtype=np.complex128)
@@ -1554,9 +1563,12 @@ class Utilities:
                        self.fmax if self.fmax > 0 else 1.03*fmax)
         xline = select_band(self.window.axes[self.window.fig_plotted],
                             fmax, initial)
+        print("xline after Spectrum: ", xline)
         if xline is None:
             print("No filter chosen, filtering cancelled")
             self.window.setHelp(self.window.main_text)
+            self.high_cut_flag = False
+            self.low_cut_flag = False
             return False
         print("New frequency filter defined")
         if xline[0] < 0 or xline[0] > fmax:
@@ -1578,9 +1590,10 @@ class Utilities:
 
         if okButton is False:
             print("Frequency filter cancelled")
+            self.window.setHelp(self.window.main_text)
             self.high_cut_flag = False
             self.low_cut_flag = False
-            return
+            return False
         try:
             self.fmin = float(results[0])
         except (IndexError, ValueError):

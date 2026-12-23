@@ -224,6 +224,7 @@ class PickDisplayMixin:
             tt = t[values == s]
             if len(xx) == 0:
                 continue
+            index = np.argsort(xx)
             icol += 1
             nleg_lines += 1
             if icol == len(cols):
@@ -236,7 +237,7 @@ class PickDisplayMixin:
             else:
                 label = f"Shot {s+1}"
             if connect:
-                self.ax.plot(xx, tt, color=col, marker=mark, label=label)
+                self.ax.plot(xx[index], tt[index], color=col, marker=mark, label=label)
             else:
                 self.ax.scatter(xx, tt, marker=mark, c=col, label=label)
         self.ax.set_xlabel(xtext, fontsize=18)

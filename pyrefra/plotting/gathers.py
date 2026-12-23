@@ -606,11 +606,15 @@ class GatherMixin:
         if self.order_number:
             x_text = "Receiver number"
         else:
+            if self.geom.x_dir:
+                dtxt = "x"
+            else:
+                dtxt = "y"
 # The x-axis of a shot gather is the offset (receiver - shot position), not
 # the position along the line: say so, with the position of the shot
             try:
                 xs = float(self.geom.sht_dict[sh]["x"])
-                x_text = "Offset = receiver x - shot x [m]  (shot at x = "\
+                x_text = f"Offset = receiver {dtxt} - shot {dtxt} [m]  (shot at {dtxt} = "\
                      f"{xs:g} m)"
             except (KeyError, TypeError, ValueError, AttributeError):
                 x_text = "Offset [m]"
@@ -735,8 +739,14 @@ class GatherMixin:
         None.
 
         """
-        answer = self.main.test_function()
-        if not answer:
+        if not self.main.all_traces:
+            choice = QtWidgets.QMessageBox.warning(
+                None, "Warning",
+                "Only a selection of traces is shown.\n"
+                "In the actual version of the program, it is therefore not "
+                "possible to show file gathers.\n\n"
+                +"If you need a file gather, select first all shots and "
+                +"receivers", QtWidgets.QMessageBox.Close)
             return
 # Set flags correctly
         self.main.function = "file_gather"
@@ -750,6 +760,9 @@ class GatherMixin:
         self.keys_held = set()
 # Loop over all recorded files
         for i in range(self.files.file_count):
+            nf = self.files.numbers[i]
+            if nf not in self.traces.used_files:
+                continue
             self.figs.append(Figure())
             self.axes.append(self.figs[-1].subplots())
 # Set zoom limits in x such that all traces are plotted to the screen
@@ -763,8 +776,8 @@ class GatherMixin:
 # Plot data of first file to the screen
                 self.plotFile(self.axes[-1], i)
 # Add the figure to the list of figures in the right-side tool bar
-            self.addFig(f"File {self.files.numbers[i]}", self.figs[-1])
-            self.plot_names.append(f"File {self.files.numbers[i]}")
+            self.addFig(f"File {nf}", self.figs[-1])
+            self.plot_names.append(f"File {nf}")
 # Erase actual plot in central widget and plot the new one
         self.rmMPL()
         self.addMPL(self.figs[isht])
@@ -779,7 +792,7 @@ class GatherMixin:
         self.updateTraceTable()
         self.main.function = "main"
 
-    def plotFile(self, ax, isht):
+    def plotFile(self, ax, ifile):
         """
         Plot data of file isht into axis ax
         """
@@ -793,21 +806,26 @@ class GatherMixin:
         self.actual_number_traces = 0
         self.stdev = []
 # Set a few plotting parameters
-        ntr = len(self.data.st[isht])
-        nsamp = len(self.data.st[isht][0].data)
-        sht = int(self.data.st[isht][0].stats.seg2['SOURCE_STATION_NUMBER'])
+        ntr = len(self.data.st[ifile])
+        nsamp = len(self.data.st[ifile][0].data)
+        sht = int(self.data.st[ifile][0].stats.seg2['SOURCE_STATION_NUMBER'])
 
         if self.v_set is False:
             self.v = np.zeros((ntr, nsamp))
         self.v_norm = np.zeros((ntr, nsamp))
-        self.actual_shot = self.files.numbers[isht]
+        self.actual_shot = self.files.numbers[ifile]
         if self.order_number:
             x_text = "Receiver number"
         else:
             x_text = "Offset [m]"
         j = -1
 # Loop over all traces of the file
-        for i, t in enumerate(self.files.file_dict[isht]["traces"]):
+        traces = np.where(self.traces.file == ifile)[0]
+        file_traces = self.traces.trace[traces]
+        # for i, t in enumerate(self.files.file_dict[ifile]["traces"]):
+        for i, t in enumerate(traces):
+            # t = self.files.file_dict[ifile]["traces"][tr]
+            tr = file_traces[i]
             j += 1
             if self.plotComponent not in (self.traces.component[t], "All"):
                 j -= 1
@@ -834,7 +852,7 @@ class GatherMixin:
 # Copy data into array self.v
 # v_set = True means that this work has already been done earlier
             if self.v_set is False:
-                self.v[j, :] = self.data.st[isht][i].data *\
+                self.v[j, :] = self.data.st[ifile][tr].data *\
                     self.traces.amplitudes[t]
                 if self.nt_0 > 0:
                     self.v[j, :] -= np.mean(self.v[j, :self.nt_0])
@@ -870,7 +888,7 @@ class GatherMixin:
             text_t = self.main.title+": "
         else:
             text_t = ""
-        text_t += f"File {self.files.numbers[isht]}, shot point {sht}"
+        text_t += f"File {self.files.numbers[ifile]}, shot point {sht}"
         if self.plotComponent != "All":
             text_t += f"; {self.plotComponent}-component"
         self.seismogram(ax, self.data.time, self.x, self.v, fill=True,

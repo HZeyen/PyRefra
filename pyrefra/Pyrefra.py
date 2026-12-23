@@ -287,6 +287,7 @@ class Main(QtWidgets.QWidget):
 
 # Intercept CTL-C to exit in a controlled way
         signal(SIGINT, self.handler)
+        self.all_traces = True
 # Plot data of first shot point
         self.window.plotSG()
 
@@ -624,6 +625,28 @@ class Main(QtWidgets.QWidget):
         self.data.readData(self.files)
         self.traces = Traces(self)
         self.traces_all = Traces(self)
+        self.xrec = []
+        self.yrec = []
+        for rec in self.traces.rec_pt_dict.keys():
+            self.xrec.append(self.geo.rec_dict[rec]["x"])
+            self.yrec.append(self.geo.rec_dict[rec]["y"])
+        self.xrec = np.array(self.xrec)
+        self.yrec = np.array(self.yrec)
+        self.xrec_min = self.xrec.min()
+        self.xrec_max = self.xrec.max()
+        self.yrec_min = self.yrec.min()
+        self.yrec_max = self.yrec.max()
+        self.xsht = []
+        self.ysht = []
+        for sht in self.traces.sht_pt_dict.keys():
+            self.xsht.append(self.geo.sht_dict[sht]["x"])
+            self.ysht.append(self.geo.sht_dict[sht]["y"])
+        self.xsht = np.array(self.xsht)
+        self.ysht = np.array(self.ysht)
+        self.xsht_min = self.xsht.min()
+        self.xsht_max = self.xsht.max()
+        self.ysht_min = self.ysht.min()
+        self.ysht_max = self.ysht.max()
         print("")
         self.function = "main"
 
@@ -648,24 +671,54 @@ class Main(QtWidgets.QWidget):
             shots_xmax = float(results[3])
             shots_ymin = float(results[4])
             shots_ymax = float(results[5])
+            if shots_xmin > self.xsht_max or shots_xmax < self.xsht_min or\
+                    shots_ymin > self.ysht_max or shots_ymax < self.ysht_min:
+                choice = QtWidgets.QMessageBox.warning(
+                    None, "Warning",
+                    "No shots in given range.\n"
+                    f"Shots beween x=({self.xsht_min},{self.xsht_max}), "
+                    f"y=({self.ysht_min},{self.ysht_max})",
+                    QtWidgets.QMessageBox.Close)
+                return
+            all_shots_flag = False
         else:
             shots_xmin = self.traces.shots_xmin_all
             shots_xmax = self.traces.shots_xmax_all
             shots_ymin = self.traces.shots_ymin_all
             shots_ymax = self.traces.shots_ymax_all
+            all_shots_flag = True
         if int(results[7]) < 0:
             recs_xmin = float(results[8])
             recs_xmax = float(results[9])
             recs_ymin = float(results[10])
             recs_ymax = float(results[11])
+            if recs_xmin > self.xrec_max or recs_xmax < self.xrec_min or\
+                    recs_ymin > self.yrec_max or recs_ymax < self.yrec_min:
+                choice = QtWidgets.QMessageBox.warning(
+                    None, "Warning",
+                    "No receivers in given range.\n"
+                    f"Receivers beween x=({self.xrec_min},{self.xrec_max}), "
+                    f"y=({self.yrec_min},{self.yrec_max})",
+                    QtWidgets.QMessageBox.Close)
+                return
+            self.all_traces = False
         else:
             recs_xmin = self.traces.recs_xmin_all
             recs_xmax = self.traces.recs_xmax_all
             recs_ymin = self.traces.recs_ymin_all
             recs_ymax = self.traces.recs_ymax_all
+            self.all_traces = all_shots_flag
         self.traces = Traces(self,
             (shots_xmin, shots_xmax, shots_ymin, shots_ymax,
              recs_xmin, recs_xmax, recs_ymin, recs_ymax))
+        pxmax = max(shots_xmax, recs_xmax)
+        pymax = max(shots_ymax, recs_ymax)
+        pxmin = max(shots_xmin, recs_xmin)
+        pymin = max(shots_ymin, recs_ymin)
+        if pxmax-pxmin >= pymax-pymin:
+            self.geo.x_dir = True
+        else:
+            self.geo.x_dir = False
         self.function = "main"
         self.window.traces = self.traces
         self.utilities.traces = self.traces
@@ -872,6 +925,7 @@ class Main(QtWidgets.QWidget):
             result = D.exec_()
 # For some reason, Dialog breaks all keyboard shortcuts. Install them again
             self.refresh_shortcuts(self.window)
+            QtWidgets.qApp.installEventFilter(self)
 
             results = []
             for i in range(len(labels)):

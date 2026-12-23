@@ -39,8 +39,6 @@ class Traces():
         self.off_round = []
         self.amplitudes = []
         self.nsamp_trace = []
-        self.t0_trace = []
-        self.dt_trace = []
         self.calc_picks = False
         self.save_su = False
         self.sht_rec_dict = {}
@@ -284,6 +282,8 @@ class Traces():
         self.unique_s_pos = np.array(self.unique_s_pos, dtype=int)
         self.unique_r_pos = np.array(self.unique_r_pos, dtype=int)
         cdps = np.sort(np.unique(self.xcdp))
+        nfiles = np.unique(self.file)
+        self.used_files = np.array(self.main.files.numbers, dtype=int)[nfiles]
         nc = len(self.xcdp)
         self.ncdp = np.zeros(nc, dtype=int)
         for i in range(nc):
